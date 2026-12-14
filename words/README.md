@@ -1,10 +1,12 @@
 # Word lists
 
+Languages: `english`, `french`, `german`, `spanish`, `italian`, `portuguese`.
+
 | File | Words |
 |------|-------|
-| `english.txt`, `french.txt` | 200 most common |
-| `english_1k.txt`, `french_1k.txt` | 1 000 most common |
-| `english_10k.txt`, `french_10k.txt` | 10 000 most common |
+| `<language>.txt` | 200 most common |
+| `<language>_1k.txt` | 1 000 most common |
+| `<language>_10k.txt` | 10 000 most common |
 
 ## Source and license
 
@@ -15,6 +17,9 @@ Wikipedia, subtitles, books, news, web text and more.
 wordfreq's data is licensed under
 [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), so these word lists are too
 (the rest of claptap is MIT). Changes from the source: only alphabetic words are kept, single
-letters dropped except real words (`a`, and `à`/`y` in French), profanity and slurs removed.
+letters dropped except real words (`a` in English, `à`/`y` in French...), profanity and slurs
+removed (a blocklist per language, plus the English one everywhere).
+
+wordfreq lowercases every word, so German nouns are lowercase too (`haus`, not `Haus`).
 
 To add a language or a size, edit the script and regenerate; never edit the lists by hand.

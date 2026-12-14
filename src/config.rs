@@ -77,7 +77,8 @@ mode = "time"
 time = 30
 # Number of words for words mode
 words = 25
-# Word list: built-in (english, french, with _1k and _10k variants) or <name>.txt in words_dir
+# Word list: built-in (english, french, german, spanish, italian, portuguese, with _1k and
+# _10k variants) or <name>.txt in words_dir
 lang = "english"
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"

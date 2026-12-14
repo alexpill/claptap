@@ -10,6 +10,18 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("french", include_str!("../words/french.txt")),
     ("french_1k", include_str!("../words/french_1k.txt")),
     ("french_10k", include_str!("../words/french_10k.txt")),
+    ("german", include_str!("../words/german.txt")),
+    ("german_1k", include_str!("../words/german_1k.txt")),
+    ("german_10k", include_str!("../words/german_10k.txt")),
+    ("spanish", include_str!("../words/spanish.txt")),
+    ("spanish_1k", include_str!("../words/spanish_1k.txt")),
+    ("spanish_10k", include_str!("../words/spanish_10k.txt")),
+    ("italian", include_str!("../words/italian.txt")),
+    ("italian_1k", include_str!("../words/italian_1k.txt")),
+    ("italian_10k", include_str!("../words/italian_10k.txt")),
+    ("portuguese", include_str!("../words/portuguese.txt")),
+    ("portuguese_1k", include_str!("../words/portuguese_1k.txt")),
+    ("portuguese_10k", include_str!("../words/portuguese_10k.txt")),
 ];
 
 /// Loads a word list: `<dir>/<lang>.txt` if it exists, else a built-in list.

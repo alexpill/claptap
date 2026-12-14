@@ -6,8 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The word list blocklist is per language: `bite` and `cons` are back in the English 10k list.
+
 ### Added
 
+- Word lists for German, Spanish, Italian and Portuguese (200, 1k and 10k words).
 - Config file `config.toml` in claptap's config directory (`~/.config/claptap` on Linux):
   default mode, time, words, word list, layout, keyboard guide, `vim_mode`, `words_dir`.
   Command-line flags override it; `--print-default-config` prints a commented template.

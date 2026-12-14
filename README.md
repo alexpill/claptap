@@ -63,7 +63,7 @@ cargo install --git https://github.com/alexpill/claptap
 claptap                    # 30 s test, English
 claptap --time 60          # 60 s test
 claptap --words 25         # type 25 words
-claptap --lang french_1k   # built-in: english, french (200 words), _1k and _10k variants
+claptap --lang french_1k   # built-in: english, french, german, spanish, italian, portuguese (200 words), _1k and _10k variants
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
 claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula
 claptap --guide both --layout azerty   # keyboard + hands guide (--hands for short): qwerty (US, default), azerty, qwertz, colemak, dvorak, qwerty-uk
