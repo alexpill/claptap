@@ -1,4 +1,52 @@
+use serde::Deserialize;
+
 use crate::typing::Next;
+
+/// What the on-screen guide under the words shows.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Guide {
+    #[default]
+    Off,
+    Keyboard,
+    Hands,
+    Both,
+}
+
+impl Guide {
+    pub const ALL: [Guide; 4] = [Guide::Off, Guide::Keyboard, Guide::Hands, Guide::Both];
+
+    /// The config file spelling.
+    pub fn name(self) -> &'static str {
+        match self {
+            Guide::Off => "off",
+            Guide::Keyboard => "keyboard",
+            Guide::Hands => "hands",
+            Guide::Both => "both",
+        }
+    }
+
+    /// `H` in normal mode: off → both → keyboard → hands → off.
+    pub fn next(self) -> Guide {
+        match self {
+            Guide::Off => Guide::Both,
+            Guide::Both => Guide::Keyboard,
+            Guide::Keyboard => Guide::Hands,
+            Guide::Hands => Guide::Off,
+        }
+    }
+
+    /// Which parts to draw, `(board, hands)`, in `width` columns: `both` drops the hands when
+    /// the board and the hands (`gap` columns apart, plus borders) don't fit side by side.
+    pub fn parts(self, width: u16, board: u16, hands: u16, gap: u16) -> (bool, bool) {
+        match self {
+            Guide::Off => (false, false),
+            Guide::Keyboard => (true, false),
+            Guide::Hands => (false, true),
+            Guide::Both => (true, width >= board + gap + hands + 4),
+        }
+    }
+}
 
 /// A keyboard layout: the unshifted character of each key, row by row (number row, top, home,
 /// bottom). Fingers depend on the physical position only, so they are shared per board.
@@ -153,6 +201,23 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guide_cycles_and_fits() {
+        let mut g = Guide::Off;
+        let mut seen = vec![];
+        for _ in 0..4 {
+            g = g.next();
+            seen.push(g);
+        }
+        assert_eq!(seen, [Guide::Both, Guide::Keyboard, Guide::Hands, Guide::Off]);
+        // Board 60 + gap 4 + hands 24 + borders 4 = 92 columns.
+        assert_eq!(Guide::Both.parts(92, 60, 24, 4), (true, true));
+        assert_eq!(Guide::Both.parts(91, 60, 24, 4), (true, false));
+        assert_eq!(Guide::Keyboard.parts(200, 60, 24, 4), (true, false));
+        assert_eq!(Guide::Hands.parts(40, 60, 24, 4), (false, true));
+        assert_eq!(Guide::Off.parts(200, 60, 24, 4), (false, false));
+    }
 
     #[test]
     fn hints() {

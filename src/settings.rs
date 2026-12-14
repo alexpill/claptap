@@ -9,7 +9,7 @@ use toml_edit::{DocumentMut, Value};
 use crate::app::Mode;
 use crate::config::{self, Config};
 use crate::display::Caret;
-use crate::keyboard::LAYOUTS;
+use crate::keyboard::{Guide, LAYOUTS};
 use crate::theme::{self, Colors};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,7 +19,7 @@ pub enum Field {
     Words,
     Lang,
     Layout,
-    Hands,
+    Guide,
     VimMode,
     Theme,
     Colors,
@@ -35,7 +35,7 @@ pub enum Field {
 /// Display order, by group.
 pub const GROUPS: &[(&str, &[Field])] = &[
     ("test", &[Field::Mode, Field::Time, Field::Words, Field::Lang]),
-    ("keyboard", &[Field::Layout, Field::Hands, Field::VimMode]),
+    ("keyboard", &[Field::Layout, Field::Guide, Field::VimMode]),
     ("look", &[Field::Theme, Field::Colors]),
     (
         "display",
@@ -70,7 +70,7 @@ impl Field {
             Field::Words => "words",
             Field::Lang => "lang",
             Field::Layout => "layout",
-            Field::Hands => "hands",
+            Field::Guide => "guide",
             Field::VimMode => "vim_mode",
             Field::Theme => "theme",
             Field::Colors => "colors",
@@ -91,7 +91,7 @@ impl Field {
             Field::Words => "Number of words for words mode",
             Field::Lang => "Word list: built-in, or <name>.txt in the word lists folder",
             Field::Layout => "Layout of the on-screen keyboard",
-            Field::Hands => "Show the keyboard and hands at startup",
+            Field::Guide => "Guide under the words at startup (H cycles it while typing)",
             Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
             Field::Theme => "Colors; [themes.<name>] in config.toml adds your own",
             Field::Colors => "auto: none with NO_COLOR, exact if COLORTERM=truecolor, else 256",
@@ -123,7 +123,7 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::Words => c.words.to_string(),
         Field::Lang => c.lang.clone(),
         Field::Layout => c.layout.clone(),
-        Field::Hands => on_off(c.hands),
+        Field::Guide => c.guide.name().into(),
         Field::VimMode => on_off(c.vim_mode),
         Field::Theme => c.theme.clone(),
         Field::Colors => c.colors.name().into(),
@@ -170,7 +170,8 @@ fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::Lines => numbers(LINES, c.lines),
         Field::LineSpacing => numbers(LINE_SPACINGS, c.line_spacing),
         Field::Caret => Caret::ALL.iter().map(|c| c.name().into()).collect(),
-        Field::Hands | Field::VimMode | Field::LiveStats | Field::BigDigits => {
+        Field::Guide => Guide::ALL.iter().map(|g| g.name().into()).collect(),
+        Field::VimMode | Field::LiveStats | Field::BigDigits => {
             vec!["off".into(), "on".into()]
         }
         Field::Theme => theme::BUILT_IN
@@ -206,7 +207,7 @@ pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
         Field::Words => c.words = v.parse().unwrap(),
         Field::Lang => c.lang = v.clone(),
         Field::Layout => c.layout = v.clone(),
-        Field::Hands => c.hands = v == "on",
+        Field::Guide => c.guide = *Guide::ALL.iter().find(|g| g.name() == v).unwrap(),
         Field::VimMode => c.vim_mode = v == "on",
         Field::Theme => c.theme = v.clone(),
         Field::Colors => c.colors = *Colors::ALL.iter().find(|x| x.name() == v).unwrap(),
@@ -232,7 +233,6 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
     Some(match f {
         Field::Time => (c.time as i64).into(),
         Field::Words => (c.words as i64).into(),
-        Field::Hands => c.hands.into(),
         Field::VimMode => c.vim_mode.into(),
         Field::LineWidth => (c.line_width as i64).into(),
         Field::Lines => (c.lines as i64).into(),
@@ -332,8 +332,8 @@ mod tests {
         assert_eq!(c.time, 60);
         cycle(&mut c, Field::Time, -1, &[]);
         assert_eq!(c.time, 30);
-        cycle(&mut c, Field::Hands, 1, &[]);
-        assert!(c.hands);
+        cycle(&mut c, Field::Guide, 1, &[]);
+        assert_eq!(c.guide, Guide::Keyboard);
         let langs = vec!["english".to_string(), "mine".to_string()];
         cycle(&mut c, Field::Lang, 1, &langs);
         assert_eq!(c.lang, "mine");
@@ -382,7 +382,7 @@ mod tests {
         c.time = 45;
         c.theme = "mine".into();
         c.colors = Colors::Indexed;
-        c.hands = true;
+        c.guide = Guide::Hands;
         c.line_width = 100;
         c.lines = 5;
         c.line_spacing = 1;
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(save(&path, &c, Field::Theme), Err(SaveError::ReadOnly));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "time = 60\n");
         assert_eq!(line(&c, Field::Theme), "theme = \"nord\"");
-        assert_eq!(line(&c, Field::Hands), "hands = false");
+        assert_eq!(line(&c, Field::Guide), "guide = \"off\"");
         assert_eq!(line(&c, Field::WordsDir), "remove words_dir");
         #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);

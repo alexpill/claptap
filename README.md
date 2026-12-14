@@ -66,7 +66,7 @@ claptap --words 25         # type 25 words
 claptap --lang french_1k   # built-in: english, french (200 words), _1k and _10k variants
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
 claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula
-claptap --hands --layout azerty   # keyboard + hands guide: qwerty (US, default), azerty, qwertz, colemak, dvorak, qwerty-uk
+claptap --guide both --layout azerty   # keyboard + hands guide (--hands for short): qwerty (US, default), azerty, qwertz, colemak, dvorak, qwerty-uk
 ```
 
 ### Keys
@@ -77,7 +77,7 @@ claptap --hands --layout azerty   # keyboard + hands guide: qwerty (US, default)
 | `ctrl+backspace` (or `ctrl+w`, `alt+backspace`) | delete the current word |
 | `esc` | normal mode (orange `NORMAL` badge): the option bar gets focus |
 | `←→` / `hl`, `enter` | in normal mode: move, pick an option |
-| `H` | in normal mode: show/hide the keyboard and hands |
+| `H` | in normal mode: guide under the words: off → both → keyboard → hands |
 | `,` | in normal mode: settings (`↑↓`/`jk` move, `←→`/`hl`/`enter` change, saved at once) |
 | `?` | in normal mode: help |
 | `esc` / `q` | in normal mode: back to typing (`INSERT`) / quit |
@@ -85,11 +85,12 @@ claptap --hands --layout azerty   # keyboard + hands guide: qwerty (US, default)
 
 ### On-screen keyboard
 
-Opt-in: `H` in normal mode or `--hands`. Below the words, a keyboard in your layout (ANSI for
+Opt-in: `H` in normal mode, `--guide` or `guide` in the config: `keyboard`, `hands` or `both`
+(`--hands` is `--guide both`), each centered under the words. Below the words, a keyboard in your layout (ANSI for
 qwerty/colemak/dvorak, ISO for azerty/qwertz/qwerty-uk) lights up the next key and its finger's
 zone, and names the finger to use (plus shift with the other hand for capitals, backspace when the
 current word has a mistake), next to two drawn hands with the finger(s) to use filled in.
-The `⌨` item in the option bar cycles the layout and lights up while the keyboard is shown;
+The `⌨` item in the option bar cycles the layout (turning the guide on) and lights up while the guide is shown;
 the language item next to it cycles the word lists the same way.
 
 ### Stratagem mode
@@ -120,7 +121,7 @@ time = 60                # seconds, time and stratagem modes
 words = 50               # words mode
 lang = "french_1k"
 layout = "azerty"
-hands = true             # show the keyboard guide at startup
+guide = "both"           # off, keyboard, hands or both: the guide under the words
 vim_mode = false         # hjkl stop acting as arrows
 words_dir = "~/typing/words"
 theme = "nord"

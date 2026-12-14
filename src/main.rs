@@ -19,6 +19,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use ratatui::crossterm::execute;
 
 use app::{App, Mode};
+use keyboard::Guide;
 
 /// A typing test for the terminal, with a stratagem-code drill.
 ///
@@ -42,8 +43,11 @@ struct Args {
     /// Keyboard layout for the on-screen guide: qwerty (US, ANSI), azerty, qwertz, colemak, dvorak, qwerty-uk (ISO)
     #[arg(short = 'k', long)]
     layout: Option<String>,
-    /// Show the on-screen keyboard and hands (toggle with H in normal mode)
-    #[arg(long)]
+    /// Guide under the words: off, keyboard, hands or both (H cycles it in normal mode)
+    #[arg(long, value_enum)]
+    guide: Option<Guide>,
+    /// Show the on-screen keyboard and hands: same as --guide both
+    #[arg(long, conflicts_with = "guide")]
     hands: bool,
     /// Color theme: terminal, gruvbox, catppuccin, catppuccin-latte, nord, tokyonight, dracula, or a user theme
     #[arg(long)]
@@ -98,7 +102,11 @@ fn main() {
     };
     config.lang = args.lang.unwrap_or(config.lang);
     config.layout = args.layout.unwrap_or(config.layout);
-    config.hands |= args.hands;
+    config.guide = match (args.guide, args.hands) {
+        (Some(g), _) => g,
+        (None, true) => Guide::Both,
+        (None, false) => config.guide,
+    };
     config.theme = args.theme.unwrap_or(config.theme);
     let mut app = match App::new(&config) {
         Ok(app) => app,

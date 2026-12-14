@@ -79,6 +79,8 @@ The short list, in suggested order. Each item lives in its phase below with the 
 - [x] Finger color zones (pinky/ring/middle/index/thumb, vivid for the finger up next) and drawn hands
       beside the board with the active finger(s) filled; hands hidden when the terminal is too narrow
 - [x] Keyboard + hands guide is opt-in: `H` in normal mode or `--hands`; `⌨` item cycles layout and shows state
+- [x] Guide choice: `guide = off|keyboard|hands|both` (config, `--guide`, settings screen), `H` cycles
+      off → both → keyboard → hands; each part centered alone, `both` falls back to the keyboard when narrow
 - [x] `?` help popup in normal mode
 - [x] Vim-style mode badge (`INSERT` cyan / `NORMAL` orange), orange top border and bar cursor in normal mode
 - [x] **(v0.1)** ANSI board: no ISO key next to left shift, wide left shift, `\` on the top row
@@ -155,6 +157,9 @@ asciigraph (nice ticks, labelled axes), ttyplot (live plot), gnuplot `dumb` (rea
 Graph math (ticks, smoothing, scaling) goes in a pure module (`src/graph.rs`) with unit tests;
 `ui.rs` only draws. Stay on ratatui `Chart`/`Canvas` before considering a crate.
 
+- [ ] Graph colors that match the theme: today it reuses `accent` (wpm), `dim` (raw, axes) and
+      `error`, and doesn't look like the rest of the theme. Add graph colors to `Theme` (wpm, raw,
+      errors, axes, legend), set per built-in theme and in `[themes.<name>]`, as part of this redesign
 - [ ] Nice axis ticks: round bounds and steps (0/20/40/60 rather than 0/23.5/47), labels on both axes
 - [ ] Value-based color gradient on the wpm line (low → high), like btop's cpu graph
 - [ ] Filled area under the main series (braille fill or half-blocks `▄`), line on top
@@ -186,7 +191,7 @@ Graph math (ticks, smoothing, scaling) goes in a pure module (`src/graph.rs`) wi
 
 ## Phase 5 — Configuration
 
-- [x] `~/.config/claptap/config.toml` (add `toml` crate): default mode, lang, time/words, layout, hands, `vim_mode`
+- [x] `~/.config/claptap/config.toml` (add `toml` crate): default mode, lang, time/words, layout, guide (was `hands`), `vim_mode`
   - `src/config.rs`; CLI flags override the file.
 - [ ] Keybinding remap (restart, quit, menu, stats, directions) with validation and clear errors
 - [x] `claptap --print-default-config`

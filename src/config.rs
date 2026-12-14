@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::app::Mode;
 use crate::display::Caret;
-use crate::keyboard::{LAYOUTS, Layout};
+use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::theme::{Colors, Theme, ThemeSpec};
 
 /// `<config>/config.toml`. Every key is optional; command-line flags override them.
@@ -19,7 +19,8 @@ pub struct Config {
     pub words: u64,
     pub lang: String,
     pub layout: String,
-    pub hands: bool,
+    /// On-screen guide under the words: off, keyboard, hands or both.
+    pub guide: Guide,
     /// `hjkl` as arrows in stratagem mode and the config bar.
     pub vim_mode: bool,
     /// Folder of user word lists; `<config>/words` when unset. A leading `~` is the home dir.
@@ -50,7 +51,7 @@ impl Default for Config {
             words: 25,
             lang: "english".into(),
             layout: "qwerty".into(),
-            hands: false,
+            guide: Guide::Off,
             vim_mode: true,
             words_dir: None,
             theme: "terminal".into(),
@@ -80,8 +81,8 @@ words = 25
 lang = "english"
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"
-# Show the on-screen keyboard and hands at startup
-hands = false
+# Guide under the words at startup: "off", "keyboard", "hands" or "both" (H cycles them)
+guide = "off"
 # hjkl work as arrows in stratagem mode and in the option bar
 vim_mode = true
 # Folder of your own word lists (<name>.txt); default: words/ next to this file

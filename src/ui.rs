@@ -9,7 +9,7 @@ use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Parag
 
 use crate::app::{App, Game, Item, Mode, Screen, SettingsView};
 use crate::display::{self, BIG_HEIGHT, Caret};
-use crate::keyboard::{self, FINGER_NAMES, Layout as KeyLayout};
+use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
 use crate::settings;
 use crate::stratagem::{self, Drill, DrillStats};
 use crate::theme::Theme;
@@ -76,11 +76,11 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     match (&app.screen, &app.game) {
         _ if app.settings.is_some() => draw_settings(f, app, app.settings.as_ref().unwrap(), body),
         (Screen::Playing, Game::Typing(test)) => match app.layout {
-            i if app.hands && body.height >= KEYBOARD_HEIGHT + words_panel_height(app) + 2 => {
+            i if app.guide != Guide::Off && body.height >= KEYBOARD_HEIGHT + words_panel_height(app) + 2 => {
                 let [words, keys] =
                     Layout::vertical([Constraint::Fill(1), Constraint::Length(KEYBOARD_HEIGHT)]).areas(body);
                 draw_typing(f, app, test, words, now);
-                draw_keyboard(f, t, &keyboard::LAYOUTS[i], test.next_key(), keys);
+                draw_keyboard(f, t, &keyboard::LAYOUTS[i], test.next_key(), app.guide, keys);
             }
             _ => draw_typing(f, app, test, body, now),
         },
@@ -170,7 +170,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("←→ / hl", "move in the option bar"),
             ("enter / space", "pick the option"),
-            ("H", "show / hide keyboard and hands"),
+            ("H", "guide: off, both, keyboard, hands"),
             (",", "settings (saved to config.toml)"),
             ("?", "this help"),
             ("esc", "back to typing"),
@@ -611,7 +611,9 @@ fn key_style(t: &Theme, finger: u8, active: &[u8], target: bool) -> Style {
     }
 }
 
-fn draw_keyboard(f: &mut Frame, t: &Theme, layout: &KeyLayout, next: Option<Next>, area: Rect) {
+/// The guide under the words: the board with the key hint, the hands, or both side by side;
+/// centered either way.
+fn draw_keyboard(f: &mut Frame, t: &Theme, layout: &KeyLayout, next: Option<Next>, guide: Guide, area: Rect) {
     let hint = next.map(|n| layout.hint(n));
     let active: &[u8] = hint.as_ref().map_or(&[], |h| &h.fingers);
     let target = hint.as_ref().and_then(|h| h.key.as_ref());
@@ -677,32 +679,64 @@ fn draw_keyboard(f: &mut Frame, t: &Theme, layout: &KeyLayout, next: Option<Next
         (Some(Next::Char(c)), None) => vec![format!("{c} is not on {}", layout.name).fg(t.dim)],
         (None, _) => vec![],
     };
-    lines.push(Line::from(text).centered());
+    let hint = Line::from(text).centered();
 
-    let board_width = lines.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
+    let width = |lines: &[Line]| lines.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
+    let board_width = width(&lines).max(hint.width() as u16);
     let hands = hands(t, active);
-    let hands_width = hands.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
+    let hands_width = width(&hands);
     let gap = 4;
-    let with_hands = area.width >= board_width + gap + hands_width + 4;
-    let width = if with_hands {
-        board_width + gap + hands_width
-    } else {
-        board_width
-    };
-    let rect = centered(area, (width + 4).min(area.width), KEYBOARD_HEIGHT);
+    let (show_board, show_hands) = guide.parts(area.width, board_width, hands_width, gap);
+    let mut parts = Vec::new();
+    if show_board {
+        lines.push(hint.clone());
+        parts.push((lines, board_width));
+    }
+    if show_hands {
+        // Alone, the hands take the key hint under them instead of only the finger's name.
+        let label = if show_board { hands_label(t, active) } else { hint };
+        let w = hands_width.max(label.width() as u16);
+        // Padded to the same width so the block is centered as a whole, not line by line.
+        let mut hands: Vec<Line> = hands
+            .into_iter()
+            .map(|mut l| {
+                let pad = (hands_width as usize).saturating_sub(l.width());
+                if pad > 0 {
+                    l.push_span(" ".repeat(pad));
+                }
+                l.centered()
+            })
+            .collect();
+        hands.push(label.centered());
+        parts.push((hands, w));
+    }
+    let total = parts.iter().map(|(_, w)| w).sum::<u16>() + gap * (parts.len() as u16).saturating_sub(1);
+    let rect = centered(area, (total + 4).min(area.width), KEYBOARD_HEIGHT);
     let block = panel(t, layout.name).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
     f.render_widget(block, rect);
-    let [board, _, right] = Layout::horizontal([
-        Constraint::Length(board_width),
-        Constraint::Length(gap),
-        Constraint::Fill(1),
-    ])
-    .areas(inner);
-    f.render_widget(Paragraph::new(lines), board);
-    if with_hands {
-        f.render_widget(Paragraph::new(hands), right);
+    let constraints = parts.iter().enumerate().flat_map(|(i, (_, w))| {
+        let gap = Constraint::Length(if i > 0 { gap } else { 0 });
+        [gap, Constraint::Length(*w)]
+    });
+    let cols = Layout::horizontal(constraints).split(inner);
+    for ((lines, _), col) in parts.into_iter().zip(cols.iter().skip(1).step_by(2)) {
+        f.render_widget(Paragraph::new(lines), *col);
     }
+}
+
+/// Which hand and finger is up next, under the hands.
+fn hands_label(t: &Theme, active: &[u8]) -> Line<'static> {
+    let label = match active.first() {
+        Some(&f) if f == keyboard::THUMB => "thumb".to_string(),
+        Some(&f) => format!(
+            "{} · {}",
+            if f < 4 { "left" } else { "right" },
+            FINGER_SHORT[FINGER_KIND[f as usize]]
+        ),
+        None => String::new(),
+    };
+    Line::from(label.fg(t.dim))
 }
 
 /// Two hands drawn with box characters, fingers colored like their keys; the active ones filled.
@@ -757,16 +791,6 @@ fn hands(t: &Theme, active: &[u8]) -> Vec<Line<'static>> {
         Span::styled("▂▂", thumb),
         " ─╯".fg(t.dim),
     ]));
-    let label = match active.first() {
-        Some(&f) if f == keyboard::THUMB => "thumb".to_string(),
-        Some(&f) => format!(
-            "{} · {}",
-            if f < 4 { "left" } else { "right" },
-            FINGER_SHORT[FINGER_KIND[f as usize]]
-        ),
-        None => String::new(),
-    };
-    lines.push(Line::from(format!("{label:^23}").fg(t.dim)));
     lines
 }
 

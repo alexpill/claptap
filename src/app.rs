@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::config::Config;
 use crate::history::{self, Record};
-use crate::keyboard::{LAYOUTS, Layout};
+use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::settings::{self, Field, SaveError};
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::theme::Theme;
@@ -91,8 +91,8 @@ pub struct App {
     pub menu: Option<usize>,
     /// Keyboard layout, index into `LAYOUTS`.
     pub layout: usize,
-    /// On-screen keyboard and hands guide (opt-in, `H` in normal mode).
-    pub hands: bool,
+    /// On-screen keyboard and hands guide (opt-in, `H` in normal mode cycles it).
+    pub guide: Guide,
     /// Help popup open (normal mode only).
     pub help: bool,
     pub theme: Theme,
@@ -137,7 +137,7 @@ impl App {
             error: None,
             menu: None,
             layout: Layout::by_name(&config.layout).unwrap_or(0),
-            hands: config.hands,
+            guide: config.guide,
             help: false,
             theme: config.theme()?,
             settings: None,
@@ -193,7 +193,7 @@ impl App {
             Item::Mode(m) => *m == self.mode,
             Item::Length(n) => *n == self.length,
             Item::Lang => true,
-            Item::Keyboard => self.hands,
+            Item::Keyboard => self.guide != Guide::Off,
         }
     }
 
@@ -203,9 +203,11 @@ impl App {
             Item::Mode(_) => {}
             Item::Length(n) => self.length = n,
             Item::Keyboard => {
-                // Display only: keep the running test. Picking a layout also shows the keyboard.
+                // Display only: keep the running test. Picking a layout also turns the guide on.
                 self.layout = (self.layout + 1) % LAYOUTS.len();
-                self.hands = true;
+                if self.guide == Guide::Off {
+                    self.guide = Guide::Both;
+                }
                 return;
             }
             Item::Lang => {
@@ -233,7 +235,7 @@ impl App {
             KeyCode::Esc => self.menu = None,
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.help = true,
-            KeyCode::Char('H') => self.hands = !self.hands,
+            KeyCode::Char('H') => self.guide = self.guide.next(),
             KeyCode::Left => self.menu = Some(cursor.saturating_sub(1)),
             KeyCode::Right => self.menu = Some((cursor + 1).min(last)),
             KeyCode::Char('h') if self.config.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
@@ -332,7 +334,7 @@ impl App {
                 }
             },
             Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
-            Field::Hands => self.hands = c.hands,
+            Field::Guide => self.guide = c.guide,
             // Read from the config at each draw.
             Field::VimMode
             | Field::LineWidth
@@ -538,16 +540,18 @@ mod tests {
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Char(' '));
         assert_eq!(app.length, 10);
-        // H toggles the keyboard; the last item cycles the layout and shows it, without restarting.
+        // H cycles the guide; the last item cycles the layout and shows it, without restarting.
         press(&mut app, KeyCode::Char('H'));
-        assert!(app.hands);
-        press(&mut app, KeyCode::Char('H'));
-        assert!(!app.hands);
+        assert_eq!(app.guide, Guide::Both);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Char('H'));
+        }
+        assert_eq!(app.guide, Guide::Off);
         for _ in 0..20 {
             press(&mut app, KeyCode::Right);
         }
         press(&mut app, KeyCode::Enter);
-        assert_eq!((app.layout, app.hands), (1, true));
+        assert_eq!((app.layout, app.guide), (1, Guide::Both));
         // The item before it cycles the word list.
         press(&mut app, KeyCode::Left);
         press(&mut app, KeyCode::Enter);
@@ -629,7 +633,7 @@ mod tests {
         // First row is mode: change it, the running test follows.
         press(&mut app, KeyCode::Char('l'));
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
-        // Down to theme (mode, time, words, lang, layout, hands, vim_mode, theme).
+        // Down to theme (mode, time, words, lang, layout, guide, vim_mode, theme).
         for _ in 0..7 {
             press(&mut app, KeyCode::Char('j'));
         }

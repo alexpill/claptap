@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows
 - Display settings (in the config and the settings screen's `display` group): `line_width`,
   `lines`, `line_spacing`, `live_stats`, `caret` (`block`, `bar`, `underline`) and
   `big_digits`, tty-clock style time left and wpm above the words when they fit.
+- `guide = "off" | "keyboard" | "hands" | "both"` (and `--guide`): show the keyboard alone, the
+  hands alone or both, centered; `H` cycles off → both → keyboard → hands. `--hands` stays as
+  `--guide both`.
 - `NO_COLOR` is respected; RGB themes fall back to 256 colors unless `COLORTERM` says truecolor
   (`colors` in the config overrides the detection).
 
