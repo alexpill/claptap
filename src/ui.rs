@@ -241,12 +241,19 @@ fn draw_settings(f: &mut Frame, app: &App, view: &SettingsView, area: Rect) {
         }
     }
     let field = settings::fields().nth(view.cursor).unwrap();
-    let saved_to = match &app.config_path {
-        Some(p) => format!("saved to {}", settings::tilde(p)),
-        None => "not saved: no config directory".into(),
+    let status: Line = match (&app.config_path, app.config_read_only, &app.unsaved) {
+        (None, _, _) => "not saved: no config directory".fg(t.dim).into(),
+        (Some(p), false, _) => format!("saved to {}", settings::tilde(p)).fg(t.dim).into(),
+        (Some(_), true, None) => "config.toml is read-only (managed by Nix?): changes last until you quit"
+            .fg(t.dim)
+            .into(),
+        (Some(_), true, Some(line)) => Line::from(vec![
+            "read-only config, to keep it add: ".fg(t.dim),
+            line.clone().fg(t.accent).bold(),
+        ]),
     };
 
-    const FOOTER: u16 = 4;
+    const FOOTER: u16 = 5;
     let width = area.width.saturating_sub(4).min(76);
     let height = (lines.len() as u16 + FOOTER + 2).min(area.height);
     let rect = centered(area, width, height);
@@ -257,7 +264,7 @@ fn draw_settings(f: &mut Frame, app: &App, view: &SettingsView, area: Rect) {
         Constraint::Fill(1),
         Constraint::Length(1),
         Constraint::Length(2),
-        Constraint::Length(1),
+        Constraint::Length(2),
     ])
     .areas(inner);
     // Scroll so the selected row stays visible on short terminals.
@@ -268,7 +275,10 @@ fn draw_settings(f: &mut Frame, app: &App, view: &SettingsView, area: Rect) {
         Paragraph::new(field.about().fg(t.dim)).wrap(ratatui::widgets::Wrap { trim: true }),
         about,
     );
-    f.render_widget(Paragraph::new(saved_to.fg(t.dim)), file);
+    f.render_widget(
+        Paragraph::new(status).wrap(ratatui::widgets::Wrap { trim: true }),
+        file,
+    );
 }
 
 /// Monkeytype-style option bar: dim until focused with esc, current choices highlighted.

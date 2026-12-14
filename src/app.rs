@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::config::Config;
 use crate::history::{self, Record};
 use crate::keyboard::{LAYOUTS, Layout};
-use crate::settings::{self, Field};
+use crate::settings::{self, Field, SaveError};
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::theme::Theme;
 use crate::typing::{Limit, Stats, Test};
@@ -103,6 +103,10 @@ pub struct App {
     pub config: Config,
     /// Where the settings screen saves; `None` doesn't save (tests).
     pub config_path: Option<PathBuf>,
+    /// `config.toml` is managed elsewhere (Nix): settings last for the session only.
+    pub config_read_only: bool,
+    /// Config line for the last change that couldn't be saved, to copy into the config's source.
+    pub unsaved: Option<String>,
     words_dir: Option<PathBuf>,
     langs: Vec<String>,
     list: Vec<String>,
@@ -139,6 +143,8 @@ impl App {
             settings: None,
             config: config.clone(),
             config_path: None,
+            config_read_only: false,
+            unsaved: None,
             langs: words::available(words_dir.as_deref()),
             words_dir,
             list,
@@ -233,6 +239,7 @@ impl App {
             KeyCode::Char('h') if self.config.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
             KeyCode::Char('l') if self.config.vim_mode => self.menu = Some((cursor + 1).min(last)),
             KeyCode::Char(',') => {
+                self.config_read_only = self.config_path.as_deref().is_some_and(settings::is_read_only);
                 self.settings = Some(SettingsView {
                     cursor: 0,
                     editing: None,
@@ -340,7 +347,14 @@ impl App {
             }
         }
         if let Some(path) = &self.config_path {
-            self.error = settings::save(path, &self.config, field).err();
+            match settings::save(path, &self.config, field) {
+                Ok(()) => self.error = None,
+                Err(SaveError::ReadOnly) => {
+                    self.config_read_only = true;
+                    self.unsaved = Some(settings::line(&self.config, field));
+                }
+                Err(SaveError::Other(e)) => self.error = Some(e),
+            }
         }
     }
 

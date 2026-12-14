@@ -17,7 +17,9 @@ All notable changes to this project are documented here. The format follows
 - Themes (`--theme`, `theme` in the config): `terminal` (default, unchanged look), gruvbox,
   catppuccin, catppuccin-latte, nord, tokyonight, dracula, and your own `[themes.<name>]`.
 - Settings screen (`,` in normal mode): every config key, changes apply at once (live theme
-  preview) and are saved to `config.toml`, keeping your comments.
+  preview) and are saved to `config.toml`, keeping your comments. A read-only config (Nix store
+  link, no write permission) is never overwritten: changes last for the session and the screen
+  shows the line to add.
 - `NO_COLOR` is respected; RGB themes fall back to 256 colors unless `COLORTERM` says truecolor
   (`colors` in the config overrides the detection).
 

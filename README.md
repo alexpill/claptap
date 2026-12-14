@@ -100,7 +100,9 @@ entered without a mistake in a row), plus a graph of the time each one took.
 ### Configuration
 
 The settings screen (`esc` then `,`) changes everything below with a live preview, and saves
-each change to the config file, keeping your comments.
+each change to the config file, keeping your comments. A read-only config (a home-manager link
+into the Nix store, or a file without write permission) is never touched: changes last for the
+session, and the screen shows the line to add to your config's source.
 
 Defaults live in `~/.config/claptap/config.toml` (`~/Library/Application Support/claptap` on
 macOS); every key is optional and command-line flags override them. Start from the commented

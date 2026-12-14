@@ -220,6 +220,9 @@ the display settings below give the same comfort.
       live preview; writes `config.toml` with `toml_edit` so the user's comments survive
   - `src/settings.rs`; changes apply at once and save only the changed key (the file is created
     from the commented template if missing). It shows the running values, command-line flags included.
+  - Read-only config (Nix store link, no write permission): never written, changes last for the
+    session, the screen shows the TOML line to add. No overlay file on purpose: it would silently
+    win over the declarative config.
 - [x] Theme picker with live preview
 - [ ] Settings for keys added later (display options below, punctuation, pace caret...): one `Field` each
 - [ ] Display: max line width, visible lines (3 by default), line spacing (blank line between lines)
@@ -242,6 +245,8 @@ the display settings below give the same comfort.
 - [x] **(v0.1)** Repo goes public
 - [ ] Man page and shell completions (clap_mangen / clap_complete), generated at build, installed by the Nix package
 - [ ] Home-manager module: `programs.claptap.enable`, `settings` → `config.toml`, `package`
+  - Its `config.toml` is a read-only store link: the settings screen already handles that
+    (session-only changes); show the `programs.claptap.settings.<key>` line once the module exists.
 - [ ] nixpkgs PR (`pkgs/by-name/cl/claptap`)
 - [ ] Other packaging once there are users: AUR, Homebrew tap
 

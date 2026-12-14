@@ -1,6 +1,7 @@
 //! Settings screen model: which config keys it shows, their choices, and saving one key to
 //! `config.toml` without losing the rest of the file (comments, order, user themes).
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Value};
@@ -205,16 +206,52 @@ pub fn set_key(text: &str, key: &str, value: Option<Value>) -> Result<String, St
     Ok(doc.to_string())
 }
 
+#[derive(Debug, PartialEq)]
+pub enum SaveError {
+    /// Declarative config (home-manager symlink into the Nix store, no write permission):
+    /// never overwritten, the change only lasts for this session.
+    ReadOnly,
+    Other(String),
+}
+
+/// A config the user manages elsewhere: a link into the Nix store, or a file without write permission.
+pub fn is_read_only(path: &Path) -> bool {
+    let in_nix_store =
+        path.is_symlink() && std::fs::canonicalize(path).is_ok_and(|p| p.starts_with("/nix/store"));
+    in_nix_store || std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly())
+}
+
+/// The config line that keeps field `f`'s current value, to copy into a read-only config's source.
+pub fn line(c: &Config, f: Field) -> String {
+    match toml_value(c, f) {
+        Some(v) => set_key("", f.key(), Some(v))
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+        None => format!("remove {}", f.key()),
+    }
+}
+
 /// Writes field `f` of `c` to the config file, creating it from the commented template if needed.
-pub fn save(path: &Path, c: &Config, f: Field) -> Result<(), String> {
-    let err = |e: std::io::Error| format!("{}: {e}", path.display());
+pub fn save(path: &Path, c: &Config, f: Field) -> Result<(), SaveError> {
+    if is_read_only(path) {
+        return Err(SaveError::ReadOnly);
+    }
+    let err = |e: std::io::Error| match e.kind() {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => SaveError::ReadOnly,
+        _ => SaveError::Other(format!("{}: {e}", path.display())),
+    };
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => config::DEFAULT.to_string(),
         Err(e) => return Err(err(e)),
     };
-    let text = set_key(&text, f.key(), toml_value(c, f))
-        .map_err(|e| format!("{} not saved, the file has an error: {e}", path.display()))?;
+    let text = set_key(&text, f.key(), toml_value(c, f)).map_err(|e| {
+        SaveError::Other(format!(
+            "{} not saved, the file has an error: {e}",
+            path.display()
+        ))
+    })?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(err)?;
     }
@@ -276,6 +313,31 @@ mod tests {
         set_words_dir(&mut c, "");
         let text = set_key(&text, "words_dir", toml_value(&c, Field::WordsDir)).unwrap();
         assert_eq!(Config::parse(&text).unwrap(), c);
+    }
+
+    #[test]
+    fn read_only_config_is_never_written() {
+        let dir = std::env::temp_dir().join(format!("claptap-ro-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "time = 60\n").unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms.clone()).unwrap();
+        let c = Config {
+            theme: "nord".into(),
+            ..Config::default()
+        };
+        assert!(is_read_only(&path));
+        assert_eq!(save(&path, &c, Field::Theme), Err(SaveError::ReadOnly));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "time = 60\n");
+        assert_eq!(line(&c, Field::Theme), "theme = \"nord\"");
+        assert_eq!(line(&c, Field::Hands), "hands = false");
+        assert_eq!(line(&c, Field::WordsDir), "remove words_dir");
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&path, perms).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
