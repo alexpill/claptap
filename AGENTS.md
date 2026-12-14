@@ -14,13 +14,13 @@ configurable keybindings and word lists, and a first-class Nix package.
 
 ## Status
 
-Phases 0 and 1 are done, plus parts of 2 (in-app config bar), 4 (stratagem drill), 5 (config file) and 6 (themes).
+Phases 0 and 1 are done, plus parts of 2 (in-app config bar), 4 (stratagem drill), 5 (config file), 6 (themes) and 6b (settings screen).
 Pick the next unchecked **(v0.1)** item from the milestone list in `docs/TODO.md`, then phase order.
 
 ## Stack
 
 - Rust 2024 (MSRV 1.88), `ratatui` (its re-exported `crossterm` for input; no direct crossterm dep)
-- `clap` (derive) for CLI, `serde` / `serde_json` for history, `toml` for the config, `directories` for XDG paths, `rand`
+- `clap` (derive) for CLI, `serde` / `serde_json` for history, `toml` / `toml_edit` for reading / editing the config, `directories` for XDG paths, `rand`
 - Nix flake: `packages.default`, `overlays.default`, `devShells.default`. Nix is optional:
   the project must always build and be developed with plain cargo. Don't commit `.envrc`
   or anything that makes Nix or direnv required.
@@ -29,6 +29,7 @@ Pick the next unchecked **(v0.1)** item from the milestone list in `docs/TODO.md
 
 - `src/main.rs` — CLI args, terminal init/restore, event loop
 - `src/config.rs` — `config.toml`: parsing, validation, defaults (`--print-default-config`); unit-tested
+- `src/settings.rs` — settings screen model: fields, choices, saving one key with `toml_edit`; unit-tested
 - `src/app.rs` — app state, modes, config bar, key handling, saving results
 - `src/typing.rs` — pure test logic and stats (WPM, raw, accuracy, consistency, per-second samples); unit-tested
 - `src/stratagem.rs` — stratagem drill: built-in codes, round logic and stats; unit-tested

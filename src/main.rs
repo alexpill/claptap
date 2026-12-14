@@ -2,6 +2,7 @@ mod app;
 mod config;
 mod history;
 mod keyboard;
+mod settings;
 mod stratagem;
 mod theme;
 mod typing;
@@ -104,6 +105,7 @@ fn main() {
         }
     };
 
+    app.config_path = config::path();
     let mut terminal = ratatui::init();
     let result = run(&mut terminal, &mut app);
     ratatui::restore();

@@ -19,6 +19,7 @@ history of every run.
   qwerty, azerty, qwertz, colemak, dvorak and qwerty-uk
 - **Stratagem drill**: Helldivers-inspired arrow codes against the clock, with arrows or `hjkl`
 - **Vim-flavored**: `esc` enters normal mode to change options without leaving the keyboard
+- **Settings screen** with live preview, saved to a plain `config.toml` you can also edit by hand
 - **Themes**: follows your terminal's colors by default, or gruvbox, catppuccin, nord,
   tokyonight, dracula, or your own
 - **Readable without color**: errors are underlined, struck out or reversed, not only red;
@@ -26,7 +27,7 @@ history of every run.
 
 claptap is younger than [ttyper](https://github.com/max-niederman/ttyper) or
 [smassh](https://github.com/kraanzu/smassh); it focuses on a dense, btop-like look and on stats.
-The [roadmap](docs/TODO.md) has what comes next: stats dashboard, code mode, a settings screen.
+The [roadmap](docs/TODO.md) has what comes next: stats dashboard, code mode, book mode.
 
 ## Install
 
@@ -75,6 +76,7 @@ claptap --hands --layout azerty   # keyboard + hands guide: qwerty (US, default)
 | `esc` | normal mode (orange `NORMAL` badge): the option bar gets focus |
 | `←→` / `hl`, `enter` | in normal mode: move, pick an option |
 | `H` | in normal mode: show/hide the keyboard and hands |
+| `,` | in normal mode: settings (`↑↓`/`jk` move, `←→`/`hl`/`enter` change, saved at once) |
 | `?` | in normal mode: help |
 | `esc` / `q` | in normal mode: back to typing (`INSERT`) / quit |
 | `ctrl+c` | quit |
@@ -96,6 +98,9 @@ the timer runs out; you get stratagems per minute, accuracy, average time and be
 entered without a mistake in a row), plus a graph of the time each one took.
 
 ### Configuration
+
+The settings screen (`esc` then `,`) changes everything below with a live preview, and saves
+each change to the config file, keeping your comments.
 
 Defaults live in `~/.config/claptap/config.toml` (`~/Library/Application Support/claptap` on
 macOS); every key is optional and command-line flags override them. Start from the commented

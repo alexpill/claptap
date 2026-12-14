@@ -216,9 +216,12 @@ In-app editing of `config.toml` (phase 5), after themes exist so they can be pre
 A terminal app can't change its font size (that's the terminal's job, `ctrl +`/`ctrl -`):
 the display settings below give the same comfort.
 
-- [ ] Settings screen (`,` in normal mode): grouped list, `jk` to move, `hl`/`enter` to change,
+- [x] Settings screen (`,` in normal mode): grouped list, `jk` to move, `hl`/`enter` to change,
       live preview; writes `config.toml` with `toml_edit` so the user's comments survive
-- [ ] Theme picker with live preview
+  - `src/settings.rs`; changes apply at once and save only the changed key (the file is created
+    from the commented template if missing). It shows the running values, command-line flags included.
+- [x] Theme picker with live preview
+- [ ] Settings for keys added later (display options below, punctuation, pace caret...): one `Field` each
 - [ ] Display: max line width, visible lines (3 by default), line spacing (blank line between lines)
 - [ ] Big digits (tty-clock style) for the live timer and wpm when the terminal is large enough
 - [ ] Hide live wpm/accuracy while typing (some find it distracting)

@@ -7,8 +7,9 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Paragraph};
 
-use crate::app::{App, Game, Item, Mode, Screen};
+use crate::app::{App, Game, Item, Mode, Screen, SettingsView};
 use crate::keyboard::{self, FINGER_NAMES, Layout as KeyLayout};
+use crate::settings;
 use crate::stratagem::{self, Drill, DrillStats};
 use crate::theme::Theme;
 use crate::typing::{Next, Stats, Test};
@@ -74,6 +75,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     f.render_widget(Paragraph::new(bar_line).alignment(Alignment::Center), bar);
 
     match (&app.screen, &app.game) {
+        _ if app.settings.is_some() => draw_settings(f, app, app.settings.as_ref().unwrap(), body),
         (Screen::Playing, Game::Typing(test)) => match app.layout {
             i if app.hands && body.height >= KEYBOARD_HEIGHT + VISIBLE_LINES as u16 + 4 => {
                 let [words, keys] =
@@ -88,10 +90,22 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
         (Screen::StratagemResults(stats), _) => draw_stratagem_results(f, t, stats, body),
     }
 
-    let keys: &[(&str, &str)] = if app.menu.is_some() {
+    let vim = app.config.vim_mode;
+    let keys: &[(&str, &str)] = if let Some(view) = &app.settings {
+        match view.editing {
+            Some(_) => &[("enter", "keep"), ("esc", "cancel")],
+            None => &[
+                (if vim { "↑↓ jk" } else { "↑↓" }, "move"),
+                (if vim { "←→ hl" } else { "←→" }, "change"),
+                ("enter", "change / edit"),
+                ("esc", "back"),
+            ],
+        }
+    } else if app.menu.is_some() {
         &[
-            (if app.vim_mode { "←→ hl" } else { "←→" }, "move"),
+            (if vim { "←→ hl" } else { "←→" }, "move"),
             ("enter", "select"),
+            (",", "settings"),
             ("H", "keyboard"),
             ("?", "help"),
             ("esc", "back"),
@@ -101,7 +115,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
         match (&app.screen, app.mode) {
             (Screen::Playing, Mode::Stratagem) => &[
                 (
-                    if app.vim_mode {
+                    if app.config.vim_mode {
                         "←↓↑→ hjkl"
                     } else {
                         "←↓↑→"
@@ -138,7 +152,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     );
 
     if app.help {
-        draw_help(f, t, f.area(), app.vim_mode);
+        draw_help(f, t, f.area(), app.config.vim_mode);
     }
 }
 
@@ -158,6 +172,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("←→ / hl", "move in the option bar"),
             ("enter / space", "pick the option"),
             ("H", "show / hide keyboard and hands"),
+            (",", "settings (saved to config.toml)"),
             ("?", "this help"),
             ("esc", "back to typing"),
             ("q", "quit"),
@@ -187,6 +202,73 @@ fn draw_help(f: &mut Frame, t: &Theme, area: Rect, vim: bool) {
     f.render_widget(ratatui::widgets::Clear, rect);
     let block = panel(t, "help").padding(ratatui::widgets::Padding::horizontal(1));
     f.render_widget(Paragraph::new(lines).block(block), rect);
+}
+
+/// Settings list by group, the selected row highlighted, its description and the file below.
+fn draw_settings(f: &mut Frame, app: &App, view: &SettingsView, area: Rect) {
+    let t = &app.theme;
+    let mut lines = Vec::new();
+    let mut cursor_line = 0;
+    let mut fields = settings::fields().enumerate();
+    for (group, group_fields) in settings::GROUPS {
+        if !lines.is_empty() {
+            lines.push(Line::default());
+        }
+        lines.push(Line::from(group.fg(t.accent).bold()));
+        for (i, field) in fields.by_ref().take(group_fields.len()) {
+            let selected = i == view.cursor;
+            if selected {
+                cursor_line = lines.len();
+            }
+            let label = format!("  {:<12}", field.key());
+            let value = settings::value(&app.config, field);
+            let row = match (selected, &view.editing) {
+                (true, Some(text)) => vec![
+                    label.bold(),
+                    text.clone().into(),
+                    Span::styled(" ", Style::new().reversed()),
+                ],
+                (true, None) if field.is_text() => {
+                    vec![label.bold(), Span::styled(format!(" {value} "), t.on(t.normal))]
+                }
+                (true, None) => vec![
+                    label.bold(),
+                    Span::styled(format!(" ‹ {value} › "), t.on(t.normal)),
+                ],
+                (false, _) => vec![label.fg(t.dim), format!(" {value}").into()],
+            };
+            lines.push(Line::from(row));
+        }
+    }
+    let field = settings::fields().nth(view.cursor).unwrap();
+    let saved_to = match &app.config_path {
+        Some(p) => format!("saved to {}", settings::tilde(p)),
+        None => "not saved: no config directory".into(),
+    };
+
+    const FOOTER: u16 = 4;
+    let width = area.width.saturating_sub(4).min(76);
+    let height = (lines.len() as u16 + FOOTER + 2).min(area.height);
+    let rect = centered(area, width, height);
+    let block = panel(t, "settings").padding(ratatui::widgets::Padding::horizontal(1));
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    let [list, _, about, file] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Length(2),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+    // Scroll so the selected row stays visible on short terminals.
+    let first = cursor_line.saturating_sub((list.height as usize).saturating_sub(1));
+    let shown: Vec<Line> = lines.into_iter().skip(first).collect();
+    f.render_widget(Paragraph::new(shown), list);
+    f.render_widget(
+        Paragraph::new(field.about().fg(t.dim)).wrap(ratatui::widgets::Wrap { trim: true }),
+        about,
+    );
+    f.render_widget(Paragraph::new(saved_to.fg(t.dim)), file);
 }
 
 /// Monkeytype-style option bar: dim until focused with esc, current choices highlighted.

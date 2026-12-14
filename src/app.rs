@@ -7,6 +7,7 @@ use serde::Deserialize;
 use crate::config::Config;
 use crate::history::{self, Record};
 use crate::keyboard::{LAYOUTS, Layout};
+use crate::settings::{self, Field};
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::theme::Theme;
 use crate::typing::{Limit, Stats, Test};
@@ -94,15 +95,24 @@ pub struct App {
     pub hands: bool,
     /// Help popup open (normal mode only).
     pub help: bool,
-    /// `hjkl` as arrows (stratagem codes, config bar).
-    pub vim_mode: bool,
     pub theme: Theme,
-    /// Lengths used when switching to a mode, from the config.
-    default_time: u64,
-    default_words: u64,
+    /// Settings screen open (`,` in normal mode).
+    pub settings: Option<SettingsView>,
+    /// Startup values (config file + flags); the settings screen edits and saves them.
+    /// Also the lengths used when switching mode, and `vim_mode`.
+    pub config: Config,
+    /// Where the settings screen saves; `None` doesn't save (tests).
+    pub config_path: Option<PathBuf>,
     words_dir: Option<PathBuf>,
     langs: Vec<String>,
     list: Vec<String>,
+}
+
+pub struct SettingsView {
+    /// Index into `settings::fields()`.
+    pub cursor: usize,
+    /// Text being typed into a text field: enter keeps it, esc drops it.
+    pub editing: Option<String>,
 }
 
 /// Words kept ahead of the cursor in time mode.
@@ -125,10 +135,10 @@ impl App {
             layout: Layout::by_name(&config.layout).unwrap_or(0),
             hands: config.hands,
             help: false,
-            vim_mode: config.vim_mode,
             theme: config.theme()?,
-            default_time: config.time,
-            default_words: config.words,
+            settings: None,
+            config: config.clone(),
+            config_path: None,
             langs: words::available(words_dir.as_deref()),
             words_dir,
             list,
@@ -140,8 +150,8 @@ impl App {
 
     fn default_length(&self, mode: Mode) -> u64 {
         match mode {
-            Mode::Words => self.default_words,
-            Mode::Time | Mode::Stratagem => self.default_time,
+            Mode::Words => self.config.words,
+            Mode::Time | Mode::Stratagem => self.config.time,
         }
     }
 
@@ -220,8 +230,14 @@ impl App {
             KeyCode::Char('H') => self.hands = !self.hands,
             KeyCode::Left => self.menu = Some(cursor.saturating_sub(1)),
             KeyCode::Right => self.menu = Some((cursor + 1).min(last)),
-            KeyCode::Char('h') if self.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
-            KeyCode::Char('l') if self.vim_mode => self.menu = Some((cursor + 1).min(last)),
+            KeyCode::Char('h') if self.config.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
+            KeyCode::Char('l') if self.config.vim_mode => self.menu = Some((cursor + 1).min(last)),
+            KeyCode::Char(',') => {
+                self.settings = Some(SettingsView {
+                    cursor: 0,
+                    editing: None,
+                })
+            }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 self.select(self.menu_items()[cursor].clone());
                 // The item list can shrink or grow after a mode change.
@@ -230,6 +246,102 @@ impl App {
             _ => {}
         }
         false
+    }
+
+    fn settings_key(&mut self, key: KeyEvent) {
+        let Some(view) = &mut self.settings else {
+            return;
+        };
+        let fields: Vec<Field> = settings::fields().collect();
+        let field = fields[view.cursor];
+        if let Some(text) = &mut view.editing {
+            match key.code {
+                KeyCode::Esc => view.editing = None,
+                KeyCode::Enter => {
+                    let text = view.editing.take().unwrap_or_default();
+                    settings::set_words_dir(&mut self.config, &text);
+                    self.apply_setting(field);
+                }
+                KeyCode::Backspace => {
+                    text.pop();
+                }
+                KeyCode::Char(c) => text.push(c),
+                _ => {}
+            }
+            return;
+        }
+        let vim = self.config.vim_mode;
+        let step = match key.code {
+            KeyCode::Esc | KeyCode::Char(',') => {
+                self.settings = None;
+                return;
+            }
+            KeyCode::Up => -1,
+            KeyCode::Char('k') if vim => -1,
+            KeyCode::Down => 1,
+            KeyCode::Char('j') if vim => 1,
+            KeyCode::Left => -1,
+            KeyCode::Char('h') if vim => -1,
+            KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => 1,
+            KeyCode::Char('l') if vim => 1,
+            _ => return,
+        };
+        let moving = matches!(key.code, KeyCode::Up | KeyCode::Down | KeyCode::Char('j' | 'k'));
+        if moving {
+            view.cursor = view.cursor.saturating_add_signed(step).min(fields.len() - 1);
+        } else if field.is_text() {
+            if key.code == KeyCode::Enter {
+                let current = self.config.words_dir.as_ref().map(|p| p.display().to_string());
+                view.editing = Some(current.unwrap_or_default());
+            }
+        } else if settings::cycle(&mut self.config, field, step, &self.langs) {
+            self.apply_setting(field);
+        }
+    }
+
+    /// Makes a changed setting take effect now, then saves it.
+    fn apply_setting(&mut self, field: Field) {
+        let c = &self.config;
+        match field {
+            Field::Mode => {
+                (self.mode, self.length) = (c.mode, self.default_length(c.mode));
+                self.restart();
+            }
+            Field::Time | Field::Words => {
+                if self.default_length(self.mode) != self.length {
+                    self.length = self.default_length(self.mode);
+                    self.restart();
+                }
+            }
+            Field::Lang => match words::load(&c.lang, self.words_dir.as_deref()) {
+                Ok(list) => {
+                    (self.lang, self.list) = (c.lang.clone(), list);
+                    self.restart();
+                }
+                Err(e) => {
+                    self.config.lang = self.lang.clone();
+                    self.error = Some(e);
+                    return;
+                }
+            },
+            Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
+            Field::Hands => self.hands = c.hands,
+            Field::VimMode => {}
+            Field::Theme | Field::Colors => match c.theme() {
+                Ok(t) => self.theme = t,
+                Err(e) => {
+                    self.error = Some(e);
+                    return;
+                }
+            },
+            Field::WordsDir => {
+                self.words_dir = c.words_dir();
+                self.langs = words::available(self.words_dir.as_deref());
+            }
+        }
+        if let Some(path) = &self.config_path {
+            self.error = settings::save(path, &self.config, field).err();
+        }
     }
 
     /// Returns true when the app should quit.
@@ -241,6 +353,10 @@ impl App {
         if self.help {
             // Any key closes the help.
             self.help = false;
+            return false;
+        }
+        if self.settings.is_some() {
+            self.settings_key(key);
             return false;
         }
         if let Some(cursor) = self.menu {
@@ -276,7 +392,7 @@ impl App {
                     _ => {}
                 },
                 Game::Stratagem(drill) => {
-                    if let Some(dir) = direction(code, self.vim_mode) {
+                    if let Some(dir) = direction(code, self.config.vim_mode) {
                         drill.input(dir, now);
                     }
                 }
@@ -364,6 +480,7 @@ fn direction(code: KeyCode, vim: bool) -> Option<Dir> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Colors;
     use ratatui::crossterm::event::KeyEvent;
 
     fn press(app: &mut App, code: KeyCode) -> bool {
@@ -477,6 +594,58 @@ mod tests {
             panic!()
         };
         assert!(!drill.started());
+    }
+
+    #[test]
+    fn settings_screen_applies_and_saves() {
+        let dir = std::env::temp_dir().join(format!("claptap-settings-{}", std::process::id()));
+        let path = dir.join("claptap").join("config.toml");
+        let mut app = app(Mode::Time, 30);
+        app.config_path = Some(path.clone());
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char(','));
+        assert!(app.settings.is_some());
+        // First row is mode: change it, the running test follows.
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!((app.mode, app.length), (Mode::Words, 25));
+        // Down to theme (mode, time, words, lang, layout, hands, vim_mode, theme).
+        for _ in 0..7 {
+            press(&mut app, KeyCode::Char('j'));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.config.theme, "gruvbox");
+        assert_eq!(
+            app.theme,
+            Theme::built_in("gruvbox")
+                .unwrap()
+                .for_colors(Colors::Auto.detect(
+                    std::env::var("NO_COLOR").ok().as_deref(),
+                    std::env::var("COLORTERM").ok().as_deref(),
+                ))
+        );
+        // Last row is the words folder: enter edits, typing goes into the text.
+        for _ in 0..5 {
+            press(&mut app, KeyCode::Down);
+        }
+        press(&mut app, KeyCode::Enter);
+        for c in "/tmp/lists".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.config.words_dir.as_deref(),
+            Some(std::path::Path::new("/tmp/lists"))
+        );
+        assert_eq!(app.error, None);
+        // The file was created from the template and holds the three changes.
+        let saved = crate::config::Config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.mode, Mode::Words);
+        assert_eq!(saved.theme, "gruvbox");
+        assert_eq!(saved.words_dir, app.config.words_dir);
+        // Esc leaves settings, back to the option bar.
+        press(&mut app, KeyCode::Esc);
+        assert!(app.settings.is_none() && app.menu.is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

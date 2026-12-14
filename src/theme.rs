@@ -53,6 +53,18 @@ pub enum Colors {
 }
 
 impl Colors {
+    pub const ALL: [Colors; 4] = [Colors::Auto, Colors::Truecolor, Colors::Indexed, Colors::None];
+
+    /// The config file spelling.
+    pub fn name(self) -> &'static str {
+        match self {
+            Colors::Auto => "auto",
+            Colors::Truecolor => "truecolor",
+            Colors::Indexed => "256",
+            Colors::None => "none",
+        }
+    }
+
     pub fn detect(self, no_color: Option<&str>, colorterm: Option<&str>) -> Colors {
         match self {
             Colors::Auto if no_color.is_some_and(|v| !v.is_empty()) => Colors::None,

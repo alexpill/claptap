@@ -8,7 +8,7 @@ use crate::keyboard::{LAYOUTS, Layout};
 use crate::theme::{Colors, Theme, ThemeSpec};
 
 /// `<config>/config.toml`. Every key is optional; command-line flags override them.
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub mode: Mode,

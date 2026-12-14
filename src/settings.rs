@@ -1,0 +1,300 @@
+//! Settings screen model: which config keys it shows, their choices, and saving one key to
+//! `config.toml` without losing the rest of the file (comments, order, user themes).
+
+use std::path::{Path, PathBuf};
+
+use toml_edit::{DocumentMut, Value};
+
+use crate::app::Mode;
+use crate::config::{self, Config};
+use crate::keyboard::LAYOUTS;
+use crate::theme::{self, Colors};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Field {
+    Mode,
+    Time,
+    Words,
+    Lang,
+    Layout,
+    Hands,
+    VimMode,
+    Theme,
+    Colors,
+    WordsDir,
+}
+
+/// Display order, by group.
+pub const GROUPS: &[(&str, &[Field])] = &[
+    ("test", &[Field::Mode, Field::Time, Field::Words, Field::Lang]),
+    ("keyboard", &[Field::Layout, Field::Hands, Field::VimMode]),
+    ("look", &[Field::Theme, Field::Colors]),
+    ("files", &[Field::WordsDir]),
+];
+
+pub fn fields() -> impl Iterator<Item = Field> {
+    GROUPS.iter().flat_map(|(_, f)| f.iter().copied())
+}
+
+const TIMES: [u64; 4] = [15, 30, 60, 120];
+const WORDS: [u64; 4] = [10, 25, 50, 100];
+
+impl Field {
+    /// The key in `config.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Field::Mode => "mode",
+            Field::Time => "time",
+            Field::Words => "words",
+            Field::Lang => "lang",
+            Field::Layout => "layout",
+            Field::Hands => "hands",
+            Field::VimMode => "vim_mode",
+            Field::Theme => "theme",
+            Field::Colors => "colors",
+            Field::WordsDir => "words_dir",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Field::Mode => "Mode at startup",
+            Field::Time => "Seconds for time and stratagem modes",
+            Field::Words => "Number of words for words mode",
+            Field::Lang => "Word list: built-in, or <name>.txt in the word lists folder",
+            Field::Layout => "Layout of the on-screen keyboard",
+            Field::Hands => "Show the keyboard and hands at startup",
+            Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
+            Field::Theme => "Colors; [themes.<name>] in config.toml adds your own",
+            Field::Colors => "auto: none with NO_COLOR, exact if COLORTERM=truecolor, else 256",
+            Field::WordsDir => "Folder of your own word lists; enter to edit, empty for the default",
+        }
+    }
+
+    /// Typed in rather than picked from a list.
+    pub fn is_text(self) -> bool {
+        self == Field::WordsDir
+    }
+}
+
+fn on_off(b: bool) -> String {
+    if b { "on" } else { "off" }.into()
+}
+
+/// The value as shown on the screen.
+pub fn value(c: &Config, f: Field) -> String {
+    match f {
+        Field::Mode => c.mode.name().into(),
+        Field::Time => c.time.to_string(),
+        Field::Words => c.words.to_string(),
+        Field::Lang => c.lang.clone(),
+        Field::Layout => c.layout.clone(),
+        Field::Hands => on_off(c.hands),
+        Field::VimMode => on_off(c.vim_mode),
+        Field::Theme => c.theme.clone(),
+        Field::Colors => c.colors.name().into(),
+        Field::WordsDir => match (&c.words_dir, c.words_dir()) {
+            (Some(p), _) => p.display().to_string(),
+            (None, Some(default)) => format!("default ({})", tilde(&default)),
+            (None, None) => "default".into(),
+        },
+    }
+}
+
+/// Shortens the home dir to `~` for display.
+pub fn tilde(p: &Path) -> String {
+    let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
+    match home.and_then(|h| p.strip_prefix(h).ok().map(Path::to_path_buf)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => p.display().to_string(),
+    }
+}
+
+/// Values a choice field cycles through; `langs` are the available word lists.
+fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
+    let numbers = |list: [u64; 4], current: u64| {
+        let mut v = list.to_vec();
+        if !v.contains(&current) {
+            v.push(current);
+            v.sort();
+        }
+        v.iter().map(u64::to_string).collect()
+    };
+    match f {
+        Field::Mode => Mode::ALL.iter().map(|m| m.name().into()).collect(),
+        Field::Time => numbers(TIMES, c.time),
+        Field::Words => numbers(WORDS, c.words),
+        Field::Lang => langs.to_vec(),
+        Field::Layout => LAYOUTS.iter().map(|l| l.name.into()).collect(),
+        Field::Hands | Field::VimMode => vec!["off".into(), "on".into()],
+        Field::Theme => theme::BUILT_IN
+            .iter()
+            .map(|t| t.to_string())
+            .chain(
+                c.themes
+                    .keys()
+                    .filter(|k| !theme::BUILT_IN.contains(&k.as_str()))
+                    .cloned(),
+            )
+            .collect(),
+        Field::Colors => Colors::ALL.iter().map(|c| c.name().into()).collect(),
+        Field::WordsDir => vec![],
+    }
+}
+
+/// Moves a choice field `step` places (wrapping). Returns false for text fields or no choices.
+pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
+    let list = choices(c, f, langs);
+    if list.is_empty() {
+        return false;
+    }
+    let current = value(c, f);
+    let next = match list.iter().position(|v| *v == current) {
+        Some(i) => (i as isize + step).rem_euclid(list.len() as isize) as usize,
+        None => 0,
+    };
+    let v = &list[next];
+    match f {
+        Field::Mode => c.mode = *Mode::ALL.iter().find(|m| m.name() == v).unwrap(),
+        Field::Time => c.time = v.parse().unwrap(),
+        Field::Words => c.words = v.parse().unwrap(),
+        Field::Lang => c.lang = v.clone(),
+        Field::Layout => c.layout = v.clone(),
+        Field::Hands => c.hands = v == "on",
+        Field::VimMode => c.vim_mode = v == "on",
+        Field::Theme => c.theme = v.clone(),
+        Field::Colors => c.colors = *Colors::ALL.iter().find(|x| x.name() == v).unwrap(),
+        Field::WordsDir => return false,
+    }
+    true
+}
+
+/// Sets `words_dir` from typed text; blank means the default folder.
+pub fn set_words_dir(c: &mut Config, text: &str) {
+    let text = text.trim();
+    c.words_dir = (!text.is_empty()).then(|| PathBuf::from(text));
+}
+
+/// What to write for a field; `None` removes the key (back to the default).
+fn toml_value(c: &Config, f: Field) -> Option<Value> {
+    Some(match f {
+        Field::Time => (c.time as i64).into(),
+        Field::Words => (c.words as i64).into(),
+        Field::Hands => c.hands.into(),
+        Field::VimMode => c.vim_mode.into(),
+        Field::WordsDir => c.words_dir.as_ref()?.display().to_string().into(),
+        _ => value(c, f).into(),
+    })
+}
+
+/// Sets one top-level key in a config file's text, keeping everything else as it was,
+/// including a comment at the end of that key's line.
+pub fn set_key(text: &str, key: &str, value: Option<Value>) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    match value {
+        None => {
+            doc.remove(key);
+        }
+        Some(mut v) => {
+            if let Some(old) = doc.get(key).and_then(|i| i.as_value()) {
+                *v.decor_mut() = old.decor().clone();
+            }
+            doc[key] = toml_edit::Item::Value(v);
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// Writes field `f` of `c` to the config file, creating it from the commented template if needed.
+pub fn save(path: &Path, c: &Config, f: Field) -> Result<(), String> {
+    let err = |e: std::io::Error| format!("{}: {e}", path.display());
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => config::DEFAULT.to_string(),
+        Err(e) => return Err(err(e)),
+    };
+    let text = set_key(&text, f.key(), toml_value(c, f))
+        .map_err(|e| format!("{} not saved, the file has an error: {e}", path.display()))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(err)?;
+    }
+    std::fs::write(path, text).map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycling_wraps_and_keeps_odd_values() {
+        let mut c = Config::default();
+        assert!(cycle(&mut c, Field::Mode, -1, &[]));
+        assert_eq!(c.mode, Mode::Stratagem);
+        assert!(cycle(&mut c, Field::Mode, 1, &[]));
+        assert_eq!(c.mode, Mode::Time);
+        // A value from the config file that isn't a preset is cycled from in order,
+        // then only the presets remain.
+        c.time = 45;
+        cycle(&mut c, Field::Time, 1, &[]);
+        assert_eq!(c.time, 60);
+        cycle(&mut c, Field::Time, -1, &[]);
+        assert_eq!(c.time, 30);
+        cycle(&mut c, Field::Hands, 1, &[]);
+        assert!(c.hands);
+        let langs = vec!["english".to_string(), "mine".to_string()];
+        cycle(&mut c, Field::Lang, 1, &langs);
+        assert_eq!(c.lang, "mine");
+        cycle(&mut c, Field::Colors, -1, &[]);
+        assert_eq!(c.colors, Colors::None);
+        assert!(!cycle(&mut c, Field::WordsDir, 1, &[]));
+    }
+
+    #[test]
+    fn user_themes_are_choices() {
+        let mut c = Config::parse("[themes.mine]\nbase = \"nord\"").unwrap();
+        c.theme = "dracula".into();
+        cycle(&mut c, Field::Theme, 1, &[]);
+        assert_eq!(c.theme, "mine");
+        cycle(&mut c, Field::Theme, 1, &[]);
+        assert_eq!(c.theme, "terminal");
+    }
+
+    #[test]
+    fn every_field_saves_to_a_valid_config() {
+        let mut c = Config::parse("[themes.mine]\nbase = \"nord\"").unwrap();
+        c.mode = Mode::Words;
+        c.time = 45;
+        c.theme = "mine".into();
+        c.colors = Colors::Indexed;
+        c.hands = true;
+        set_words_dir(&mut c, " ~/my lists ");
+        let mut text = config::DEFAULT.to_string() + "[themes.mine]\nbase = \"nord\"\n";
+        for f in fields() {
+            text = set_key(&text, f.key(), toml_value(&c, f)).unwrap();
+        }
+        assert_eq!(Config::parse(&text).unwrap(), c);
+        set_words_dir(&mut c, "");
+        let text = set_key(&text, "words_dir", toml_value(&c, Field::WordsDir)).unwrap();
+        assert_eq!(Config::parse(&text).unwrap(), c);
+    }
+
+    #[test]
+    fn set_key_keeps_comments_and_tables() {
+        let text = "# my config\nmode = \"time\"  # startup mode\n\n[themes.mine]\naccent = \"red\"\n";
+        let out = set_key(text, "mode", Some("words".into())).unwrap();
+        assert_eq!(
+            out,
+            "# my config\nmode = \"words\"  # startup mode\n\n[themes.mine]\naccent = \"red\"\n"
+        );
+        // A new key goes with the other top-level keys, before the tables.
+        let out = set_key(text, "time", Some(60.into())).unwrap();
+        assert!(
+            out.find("time = 60").unwrap() < out.find("[themes.mine]").unwrap(),
+            "{out}"
+        );
+        assert!(Config::parse(&out).is_ok());
+        let out = set_key(&out, "time", None).unwrap();
+        assert_eq!(out, text);
+        assert!(set_key("mode = ", "mode", None).is_err());
+    }
+}
