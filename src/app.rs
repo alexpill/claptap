@@ -11,7 +11,7 @@ use crate::settings::{self, Field, SaveError};
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::theme::Theme;
 use crate::typing::{Limit, Stats, Test};
-use crate::words;
+use crate::words::{self, Extras};
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -67,11 +67,19 @@ pub enum Screen {
     StratagemResults(DrillStats),
 }
 
+/// On/off items of the config bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Toggle {
+    Punctuation,
+    Numbers,
+}
+
 /// One choice in the config bar.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Mode(Mode),
     Length(u64),
+    Toggle(Toggle),
     /// Shows the current word list; cycles to the next one.
     Lang,
     /// Cycles through keyboard layouts; highlighted while the keyboard is shown.
@@ -85,6 +93,8 @@ pub struct App {
     /// Seconds for time and stratagem modes, word count for words mode.
     pub length: u64,
     pub lang: String,
+    /// Punctuation and numbers in the words; the config bar toggles them for the session.
+    pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
     pub error: Option<String>,
     /// Cursor position in the config bar while it has focus.
@@ -136,6 +146,10 @@ impl App {
             mode: config.mode,
             length: 0,
             lang: config.lang.clone(),
+            extras: Extras {
+                punctuation: config.punctuation,
+                numbers: config.numbers,
+            },
             error: None,
             menu: None,
             layout: Layout::by_name(&config.layout).unwrap_or(0),
@@ -164,16 +178,23 @@ impl App {
         }
     }
 
+    fn new_words(&self, n: usize, prev: Option<&str>) -> Vec<String> {
+        new_words(&self.list, self.extras, &self.lang, n, prev)
+    }
+
     pub fn restart(&mut self) {
         self.game = match self.mode {
             Mode::Time => Game::Typing(Test::new(
-                words::pick(&self.list, TIME_MODE_BUFFER * 2),
+                self.new_words(TIME_MODE_BUFFER * 2, None),
                 Limit::Time(self.length),
             )),
-            Mode::Words => Game::Typing(Test::new(
-                words::pick(&self.list, self.length as usize),
-                Limit::Words(self.length as usize),
-            )),
+            Mode::Words => {
+                let n = self.length as usize;
+                let mut words = self.new_words(n, None);
+                // French marks typed as their own word can add some: the count stays the one asked.
+                words.truncate(n);
+                Game::Typing(Test::new(words, Limit::Words(n)))
+            }
             Mode::Stratagem => Game::Stratagem(Drill::new(self.length)),
         };
         self.screen = Screen::Playing;
@@ -186,6 +207,12 @@ impl App {
             .into_iter()
             .map(Item::Mode)
             .chain(self.mode.lengths().iter().map(|&n| Item::Length(n)))
+            .chain(
+                [Toggle::Punctuation, Toggle::Numbers]
+                    .into_iter()
+                    .filter(|_| self.mode != Mode::Stratagem)
+                    .map(Item::Toggle),
+            )
             .chain((self.mode != Mode::Stratagem).then_some(Item::Lang))
             .chain((self.mode != Mode::Stratagem).then_some(Item::Keyboard))
             .collect()
@@ -195,6 +222,8 @@ impl App {
         match item {
             Item::Mode(m) => *m == self.mode,
             Item::Length(n) => *n == self.length,
+            Item::Toggle(Toggle::Punctuation) => self.extras.punctuation,
+            Item::Toggle(Toggle::Numbers) => self.extras.numbers,
             Item::Lang => true,
             Item::Keyboard => self.guide != Guide::Off,
         }
@@ -205,6 +234,8 @@ impl App {
             Item::Mode(m) if m != self.mode => (self.mode, self.length) = (m, self.default_length(m)),
             Item::Mode(_) => {}
             Item::Length(n) => self.length = n,
+            Item::Toggle(Toggle::Punctuation) => self.extras.punctuation ^= true,
+            Item::Toggle(Toggle::Numbers) => self.extras.numbers ^= true,
             Item::Keyboard => {
                 // Display only: keep the running test. Picking a layout also turns the guide on.
                 self.layout = (self.layout + 1) % LAYOUTS.len();
@@ -336,6 +367,13 @@ impl App {
                     return;
                 }
             },
+            Field::Punctuation | Field::Numbers => {
+                self.extras = Extras {
+                    punctuation: c.punctuation,
+                    numbers: c.numbers,
+                };
+                self.restart();
+            }
             Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
             Field::Guide => self.guide = c.guide,
             // Read from the config at each draw.
@@ -412,7 +450,9 @@ impl App {
                     KeyCode::Char(c) => {
                         test.type_char(c, now);
                         if self.mode == Mode::Time && test.words.len() - test.typed.len() < TIME_MODE_BUFFER {
-                            test.words.extend(words::pick(&self.list, TIME_MODE_BUFFER));
+                            let prev = test.words.last().map(String::as_str);
+                            let more = new_words(&self.list, self.extras, &self.lang, TIME_MODE_BUFFER, prev);
+                            test.words.extend(more);
                         }
                     }
                     _ => {}
@@ -456,6 +496,8 @@ impl App {
             correct_chars: 0,
             incorrect_chars: 0,
             duration: 0.0,
+            punctuation: false,
+            numbers: false,
         };
         self.screen = match &self.game {
             Game::Typing(test) => {
@@ -467,6 +509,8 @@ impl App {
                 record.correct_chars = s.correct_chars;
                 record.incorrect_chars = s.incorrect_chars;
                 record.duration = s.duration;
+                record.punctuation = self.extras.punctuation;
+                record.numbers = self.extras.numbers;
                 Screen::Results(s)
             }
             Game::Stratagem(drill) => {
@@ -488,6 +532,12 @@ impl App {
                 .map(|e| format!("history not saved: {e}"));
         }
     }
+}
+
+/// `n` random words (or a few more, see `words::decorate`), following `prev`.
+fn new_words(list: &[String], extras: Extras, lang: &str, n: usize, prev: Option<&str>) -> Vec<String> {
+    let picked = words::pick(list, n);
+    crate::with_rng(|rng| words::decorate(picked, prev, extras, lang, rng))
 }
 
 /// Arrow keys, plus hjkl in vim mode.
@@ -571,6 +621,48 @@ mod tests {
         assert!(!press(&mut app, KeyCode::Char('q')));
         let Game::Typing(test) = &app.game else { panic!() };
         assert_eq!(test.typed[0], "q");
+    }
+
+    #[test]
+    fn toggles_add_punctuation_and_numbers() {
+        let mut app = app(Mode::Words, 100);
+        let typing = |app: &App| match &app.game {
+            Game::Typing(t) => t.words.clone(),
+            Game::Stratagem(_) => panic!(),
+        };
+        assert!(typing(&app).iter().all(|w| w.chars().all(char::is_lowercase)));
+        // Cursor to the first toggle: 3 modes, 4 lengths.
+        press(&mut app, KeyCode::Esc);
+        for _ in 0..7 {
+            press(&mut app, KeyCode::Right);
+        }
+        assert_eq!(app.menu_items()[7], Item::Toggle(Toggle::Punctuation));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.extras,
+            Extras {
+                punctuation: true,
+                numbers: true
+            }
+        );
+        let words = typing(&app);
+        assert_eq!(words.len(), 100);
+        assert!(words[0].starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit()));
+        assert!(
+            words
+                .iter()
+                .any(|w| w.ends_with(['.', ',', '!', '?', ';', ':', '"', ')']))
+        );
+        // Toggling off again gives plain words; stratagem mode has no toggles.
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Enter);
+        assert!(typing(&app).iter().all(|w| w.chars().all(char::is_lowercase)));
+        assert!(app.menu_items().contains(&Item::Toggle(Toggle::Numbers)));
+        app.select(Item::Mode(Mode::Stratagem));
+        assert!(!app.menu_items().iter().any(|i| matches!(i, Item::Toggle(_))));
     }
 
     #[test]
@@ -672,8 +764,8 @@ mod tests {
         // First row is mode: change it, the running test follows.
         press(&mut app, KeyCode::Char('l'));
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
-        // Down to theme (mode, time, words, lang, layout, guide, vim_mode, theme).
-        for _ in 0..7 {
+        // Down to theme (mode, time, words, lang, punctuation, numbers, layout, guide, vim_mode, theme).
+        for _ in 0..9 {
             press(&mut app, KeyCode::Char('j'));
         }
         press(&mut app, KeyCode::Enter);

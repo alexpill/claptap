@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Word lists for German, Spanish, Italian and Portuguese (200, 1k and 10k words).
+- Punctuation and numbers: `punct` and `num` in the option bar, `--punctuation` / `-p` and
+  `--numbers` / `-n`, `punctuation` and `numbers` in the config and settings screen. Capitals
+  after a sentence end, `. , ? ! ; :`, quotes and brackets, numbers up to 4 digits; French puts
+  a space before `; : ! ?`. Saved with the result in the history.
 - Config file `config.toml` in claptap's config directory (`~/.config/claptap` on Linux):
   default mode, time, words, word list, layout, keyboard guide, `vim_mode`, `words_dir`.
   Command-line flags override it; `--print-default-config` prints a commented template.

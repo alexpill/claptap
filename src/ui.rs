@@ -7,7 +7,7 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Paragraph};
 
-use crate::app::{App, Game, Item, Mode, Screen, SettingsView};
+use crate::app::{App, Game, Item, Mode, Screen, SettingsView, Toggle};
 use crate::display::{self, BIG_HEIGHT, Caret};
 use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
 use crate::settings;
@@ -294,6 +294,8 @@ fn config_bar(app: &App) -> Line<'static> {
         let label = match item {
             Item::Mode(m) => m.name().to_string(),
             Item::Length(n) => n.to_string(),
+            Item::Toggle(Toggle::Punctuation) => "punct".into(),
+            Item::Toggle(Toggle::Numbers) => "num".into(),
             Item::Lang => app.lang.clone(),
             Item::Keyboard => format!("⌨ {}", keyboard::LAYOUTS[app.layout].name),
         };

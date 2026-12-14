@@ -18,6 +18,10 @@ pub struct Config {
     /// Word count for words mode.
     pub words: u64,
     pub lang: String,
+    /// Punctuation and capitals mixed into the words.
+    pub punctuation: bool,
+    /// Numbers mixed into the words.
+    pub numbers: bool,
     pub layout: String,
     /// On-screen guide under the words: off, keyboard, hands or both.
     pub guide: Guide,
@@ -50,6 +54,8 @@ impl Default for Config {
             time: 30,
             words: 25,
             lang: "english".into(),
+            punctuation: false,
+            numbers: false,
             layout: "qwerty".into(),
             guide: Guide::Off,
             vim_mode: true,
@@ -80,6 +86,10 @@ words = 25
 # Word list: built-in (english, french, german, spanish, italian, portuguese, with _1k and
 # _10k variants) or <name>.txt in words_dir
 lang = "english"
+# Punctuation and capitals mixed into the words (French puts a space before ; : ! ?)
+punctuation = false
+# Numbers mixed into the words
+numbers = false
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"
 # Guide under the words at startup: "off", "keyboard", "hands" or "both" (H cycles them)

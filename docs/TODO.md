@@ -55,11 +55,14 @@ The short list, in suggested order. Each item lives in its phase below with the 
 ## Phase 2 — Modes and options
 
 - [x] Config bar inside the app (`esc` focuses it, `←→`/`hl` + `enter`): mode, time 15/30/60/120, words 10/25/50/100, language (one item cycling built-in + user lists)
-- [ ] Punctuation and numbers toggles (as extra config bar groups)
+- [x] Punctuation and numbers toggles (`punct` / `num` in the config bar, `-p` / `-n`, config, settings)
   - In `words.rs`, a pure post-processing pass on picked words: capitalize after `.`, add
     `, . ! ? ; :` and quotes/brackets at word ends with fixed probabilities, replace ~10% of
     words with numbers. Seeded `rand` in tests so output is deterministic.
   - French typography (space before `; : ! ?`) as a per-language rule, not a global one.
+  - Done in `words::decorate`; history records get optional `punctuation` / `numbers` fields.
+- [ ] Spanish `¿ ¡` opening marks, German noun capitals once lists have them
+- [ ] Personal bests (phase 3) keyed on punctuation / numbers too
 - [ ] Quote mode (built-in quotes file per language, quote length filter): real sentences with
       capitals and punctuation instead of random words
   - `quotes/<lang>.txt`, one quote per paragraph, **public-domain sources only** (old books,
@@ -231,8 +234,8 @@ the display settings below give the same comfort.
     session, the screen shows the TOML line to add. No overlay file on purpose: it would silently
     win over the declarative config.
 - [x] Theme picker with live preview
-- [ ] Settings for keys added later (punctuation, pace caret...): one `Field` each
-  - Done for the display options below (`display` group).
+- [ ] Settings for keys added later (pace caret...): one `Field` each
+  - Done for the display options below (`display` group) and punctuation / numbers.
 - [x] Display: max line width, visible lines (3 by default), line spacing (blank line between lines)
   - `line_width` (80), `lines` (3, 1–10), `line_spacing` (0–2); `src/display.rs` wraps and picks
     the visible window, fewer lines are shown when the terminal is too short.

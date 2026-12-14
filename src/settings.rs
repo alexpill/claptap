@@ -18,6 +18,8 @@ pub enum Field {
     Time,
     Words,
     Lang,
+    Punctuation,
+    Numbers,
     Layout,
     Guide,
     VimMode,
@@ -34,7 +36,17 @@ pub enum Field {
 
 /// Display order, by group.
 pub const GROUPS: &[(&str, &[Field])] = &[
-    ("test", &[Field::Mode, Field::Time, Field::Words, Field::Lang]),
+    (
+        "test",
+        &[
+            Field::Mode,
+            Field::Time,
+            Field::Words,
+            Field::Lang,
+            Field::Punctuation,
+            Field::Numbers,
+        ],
+    ),
     ("keyboard", &[Field::Layout, Field::Guide, Field::VimMode]),
     ("look", &[Field::Theme, Field::Colors]),
     (
@@ -69,6 +81,8 @@ impl Field {
             Field::Time => "time",
             Field::Words => "words",
             Field::Lang => "lang",
+            Field::Punctuation => "punctuation",
+            Field::Numbers => "numbers",
             Field::Layout => "layout",
             Field::Guide => "guide",
             Field::VimMode => "vim_mode",
@@ -90,6 +104,8 @@ impl Field {
             Field::Time => "Seconds for time and stratagem modes",
             Field::Words => "Number of words for words mode",
             Field::Lang => "Word list: built-in, or <name>.txt in the word lists folder",
+            Field::Punctuation => "Punctuation and capitals in the words (French: space before ; : ! ?)",
+            Field::Numbers => "Numbers mixed into the words",
             Field::Layout => "Layout of the on-screen keyboard",
             Field::Guide => "Guide under the words at startup (H cycles it while typing)",
             Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
@@ -122,6 +138,8 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::Time => c.time.to_string(),
         Field::Words => c.words.to_string(),
         Field::Lang => c.lang.clone(),
+        Field::Punctuation => on_off(c.punctuation),
+        Field::Numbers => on_off(c.numbers),
         Field::Layout => c.layout.clone(),
         Field::Guide => c.guide.name().into(),
         Field::VimMode => on_off(c.vim_mode),
@@ -171,7 +189,7 @@ fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::LineSpacing => numbers(LINE_SPACINGS, c.line_spacing),
         Field::Caret => Caret::ALL.iter().map(|c| c.name().into()).collect(),
         Field::Guide => Guide::ALL.iter().map(|g| g.name().into()).collect(),
-        Field::VimMode | Field::LiveStats | Field::BigDigits => {
+        Field::Punctuation | Field::Numbers | Field::VimMode | Field::LiveStats | Field::BigDigits => {
             vec!["off".into(), "on".into()]
         }
         Field::Theme => theme::BUILT_IN
@@ -206,6 +224,8 @@ pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
         Field::Time => c.time = v.parse().unwrap(),
         Field::Words => c.words = v.parse().unwrap(),
         Field::Lang => c.lang = v.clone(),
+        Field::Punctuation => c.punctuation = v == "on",
+        Field::Numbers => c.numbers = v == "on",
         Field::Layout => c.layout = v.clone(),
         Field::Guide => c.guide = *Guide::ALL.iter().find(|g| g.name() == v).unwrap(),
         Field::VimMode => c.vim_mode = v == "on",
@@ -233,6 +253,8 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
     Some(match f {
         Field::Time => (c.time as i64).into(),
         Field::Words => (c.words as i64).into(),
+        Field::Punctuation => c.punctuation.into(),
+        Field::Numbers => c.numbers.into(),
         Field::VimMode => c.vim_mode.into(),
         Field::LineWidth => (c.line_width as i64).into(),
         Field::Lines => (c.lines as i64).into(),

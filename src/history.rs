@@ -23,6 +23,15 @@ pub struct Record {
     pub correct_chars: usize,
     pub incorrect_chars: usize,
     pub duration: f64,
+    /// Typing tests with punctuation / numbers on; left out of the line when off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub punctuation: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub numbers: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 pub fn path() -> Option<PathBuf> {

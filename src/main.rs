@@ -28,9 +28,15 @@ use keyboard::Guide;
 #[derive(Parser)]
 #[command(version)]
 struct Args {
-    /// Word list: built-in (english, french, with _1k and _10k variants) or <words_dir>/<name>.txt
+    /// Word list: built-in (english, french, german, spanish, italian, portuguese, with _1k and _10k variants) or <words_dir>/<name>.txt
     #[arg(short, long)]
     lang: Option<String>,
+    /// Mix punctuation and capitals into the words
+    #[arg(short, long)]
+    punctuation: bool,
+    /// Mix numbers into the words
+    #[arg(short, long)]
+    numbers: bool,
     /// Time mode: test length in seconds (also the stratagem round length)
     #[arg(short, long, conflicts_with = "words")]
     time: Option<u64>,
@@ -101,6 +107,8 @@ fn main() {
         (None, false, None) => config.mode,
     };
     config.lang = args.lang.unwrap_or(config.lang);
+    config.punctuation |= args.punctuation;
+    config.numbers |= args.numbers;
     config.layout = args.layout.unwrap_or(config.layout);
     config.guide = match (args.guide, args.hands) {
         (Some(g), _) => g,

@@ -14,7 +14,10 @@ history of every run.
 - **Results with a graph**: wpm, raw, accuracy, consistency, and a braille chart of your speed
   and errors second by second
 - **History**: every finished test is appended to a plain JSONL file you own
-- **Word lists**: English and French (200, 1k and 10k most common words), or your own lists
+- **Word lists**: English, French, German, Spanish, Italian and Portuguese (200, 1k and 10k
+  most common words), or your own lists
+- **Punctuation and numbers**: capitals, marks, quotes and numbers mixed into the words, with
+  French spacing before `; : ! ?`
 - **On-screen keyboard guide**: the next key, which finger to use and two drawn hands, for
   qwerty, azerty, qwertz, colemak, dvorak and qwerty-uk
 - **Stratagem drill**: Helldivers-inspired arrow codes against the clock, with arrows or `hjkl`
@@ -63,6 +66,7 @@ cargo install --git https://github.com/alexpill/claptap
 claptap                    # 30 s test, English
 claptap --time 60          # 60 s test
 claptap --words 25         # type 25 words
+claptap -p -n              # with punctuation (and capitals) and numbers; punct / num in the option bar
 claptap --lang french_1k   # built-in: english, french, german, spanish, italian, portuguese (200 words), _1k and _10k variants
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
 claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula
