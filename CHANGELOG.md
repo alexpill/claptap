@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Config file `config.toml` in claptap's config directory (`~/.config/claptap` on Linux):
+  default mode, time, words, word list, layout, keyboard guide, `vim_mode`, `words_dir`.
+  Command-line flags override it; `--print-default-config` prints a commented template.
+  A bad file stops claptap with the line and column of the error.
+- `words_dir`: read your own word lists from any folder.
+- `vim_mode = false` turns off `hjkl` as arrows (stratagem codes, option bar).
+
+### Changed
+
+- Switching mode in the option bar uses the `time` / `words` values from the config.
+
 ## [0.1.0]
 
 First public release.

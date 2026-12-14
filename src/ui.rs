@@ -88,7 +88,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
 
     let keys: &[(&str, &str)] = if app.menu.is_some() {
         &[
-            ("←→ hl", "move"),
+            (if app.vim_mode { "←→ hl" } else { "←→" }, "move"),
             ("enter", "select"),
             ("H", "keyboard"),
             ("?", "help"),
@@ -98,7 +98,14 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     } else {
         match (&app.screen, app.mode) {
             (Screen::Playing, Mode::Stratagem) => &[
-                ("←↓↑→ hjkl", "code"),
+                (
+                    if app.vim_mode {
+                        "←↓↑→ hjkl"
+                    } else {
+                        "←↓↑→"
+                    },
+                    "code",
+                ),
                 ("tab", "restart"),
                 ("esc", "normal mode"),
                 ("ctrl+c", "quit"),
@@ -132,7 +139,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     );
 
     if app.help {
-        draw_help(f, f.area());
+        draw_help(f, f.area(), app.vim_mode);
     }
 }
 
@@ -159,7 +166,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-fn draw_help(f: &mut Frame, area: Rect) {
+fn draw_help(f: &mut Frame, area: Rect, vim: bool) {
     let mut lines = Vec::new();
     for (section, keys) in HELP {
         if !lines.is_empty() {
@@ -167,6 +174,10 @@ fn draw_help(f: &mut Frame, area: Rect) {
         }
         lines.push(Line::from(section.fg(ACCENT).bold()));
         for (key, action) in keys.iter() {
+            let key = match key.split_once(" / ") {
+                Some((arrows, "hl" | "hjkl")) if !vim => arrows,
+                _ => key,
+            };
             lines.push(Line::from(vec![format!("  {key:<15}").bold(), action.fg(DIM)]));
         }
     }

@@ -64,6 +64,11 @@ The short list, in suggested order. Each item lives in its phase below with the 
 - [ ] Zen mode (free typing, no target, ends on Esc)
 - [ ] Remember last used mode/lang between runs (state file in data dir)
   - `state.json` next to `history.jsonl`, written on quit; CLI flags still override it.
+- [ ] Pace caret: a ghost cursor moving at your personal best (per mode/lang) or a fixed wpm (`pace = "pb" | 80`)
+- [ ] Difficulty options: stop on error (letter or word), confidence mode (no backspace), blind mode
+      (errors not shown while typing), fail the test under a minimum wpm or accuracy
+- [ ] Lazy mode: accented letters accept their base letter (`e` for `é`), useful for French on a qwerty board
+- [ ] Repeat test: same words again (key on the results screen), not saved as a separate personal best
 
 ## Phase 2b — On-screen keyboard
 
@@ -122,6 +127,7 @@ Type real code: symbols, indentation and newlines. A strong selling point for a 
 - [ ] Filters: language, mode, period (today / 7d / 30d / all)
 - [ ] Activity heatmap (runs per day), like a GitHub contribution graph
 - [ ] Store per-second samples in the record (optional field) to replay graphs of past runs
+- [ ] Results: list of the words typed with a mistake; a key starts a practice test made of those words
 
 ## Phase 3b — Better graphs
 
@@ -146,7 +152,8 @@ Graph math (ticks, smoothing, scaling) goes in a pure module (`src/graph.rs`) wi
 
 - [x] Data model: named stratagem = sequence of directions; built-in list with our own names (`src/stratagem.rs`)
 - [x] Input: arrow keys and `hjkl`
-- [ ] Gate `hjkl` behind `vim_mode` (default true) once config exists; optional `wasd`
+- [x] Gate `hjkl` behind `vim_mode` (default true) once config exists
+- [ ] Optional `wasd` directions
 - [x] Display: arrows, progress highlight, wrong input resets the code with a red flash, next stratagems queue
 - [ ] Big multi-line arrow glyphs (btop-like) when the terminal is large enough
 - [x] Game loop: timed round (15/30/60/120 s from the config bar or `--stratagem --time N`), streak
@@ -160,19 +167,38 @@ Graph math (ticks, smoothing, scaling) goes in a pure module (`src/graph.rs`) wi
 
 ## Phase 5 — Configuration
 
-- [ ] `~/.config/claptap/config.toml` (add `toml` crate): default mode, lang, time/words, `vim_mode`
+- [x] `~/.config/claptap/config.toml` (add `toml` crate): default mode, lang, time/words, layout, hands, `vim_mode`
+  - `src/config.rs`; CLI flags override the file.
 - [ ] Keybinding remap (restart, quit, menu, stats, directions) with validation and clear errors
-- [ ] `claptap --print-default-config`
-- [ ] Custom dictionaries dir setting
-- [ ] Unknown keys / bad values reported, never a crash
+- [x] `claptap --print-default-config`
+- [x] Custom dictionaries dir setting (`words_dir`, `~` expanded)
+- [x] Config values `time` and `words` also become the defaults when switching mode in the config bar
+- [x] Unknown keys / bad values reported, never a crash
+  - claptap refuses to start and prints the TOML error with line and column; nothing is guessed.
+- [ ] `--config <path>` flag (or `CLAPTAP_CONFIG`) to use another file
 
 ## Phase 6 — Themes
 
 - [ ] Theme struct replacing the constants in `ui.rs`
-- [ ] A few built-in themes (default terminal colors, a dark, a light, a btop-like)
+- [ ] A few built-in themes: `terminal` (default: 16 ANSI colors only, so it follows the terminal's
+      own theme), then gruvbox, catppuccin, nord, tokyonight, dracula (palettes with a free license)
 - [ ] User themes in config; 16-color fallback for basic terminals
   - Detect with `COLORTERM` (truecolor/24bit) and `NO_COLOR` (respect it: no colors at all).
 - [x] **(v0.1)** Never rely on color alone for errors: wrong = bold + underlined, extra = struck out, missed = dim + underlined, stratagem error flash = reversed
+
+## Phase 6b — Settings screen
+
+In-app editing of `config.toml` (phase 5), after themes exist so they can be previewed.
+A terminal app can't change its font size (that's the terminal's job, `ctrl +`/`ctrl -`):
+the display settings below give the same comfort.
+
+- [ ] Settings screen (`,` in normal mode): grouped list, `jk` to move, `hl`/`enter` to change,
+      live preview; writes `config.toml` with `toml_edit` so the user's comments survive
+- [ ] Theme picker with live preview
+- [ ] Display: max line width, visible lines (3 by default), line spacing (blank line between lines)
+- [ ] Big digits (tty-clock style) for the live timer and wpm when the terminal is large enough
+- [ ] Hide live wpm/accuracy while typing (some find it distracting)
+- [ ] Caret style: block, bar, underline
 
 ## Phase 7 — Packaging and release
 

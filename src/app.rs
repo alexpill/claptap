@@ -1,14 +1,18 @@
+use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde::Deserialize;
 
+use crate::config::Config;
 use crate::history::{self, Record};
-use crate::keyboard::LAYOUTS;
+use crate::keyboard::{LAYOUTS, Layout};
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::typing::{Limit, Stats, Test};
 use crate::words;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Mode {
     Time,
     Words,
@@ -30,13 +34,6 @@ impl Mode {
         match self {
             Mode::Time | Mode::Stratagem => &[15, 30, 60, 120],
             Mode::Words => &[10, 25, 50, 100],
-        }
-    }
-
-    fn default_length(self) -> u64 {
-        match self {
-            Mode::Words => 25,
-            _ => 30,
         }
     }
 }
@@ -96,6 +93,12 @@ pub struct App {
     pub hands: bool,
     /// Help popup open (normal mode only).
     pub help: bool,
+    /// `hjkl` as arrows (stratagem codes, config bar).
+    pub vim_mode: bool,
+    /// Lengths used when switching to a mode, from the config.
+    default_time: u64,
+    default_words: u64,
+    words_dir: Option<PathBuf>,
     langs: Vec<String>,
     list: Vec<String>,
 }
@@ -104,24 +107,39 @@ pub struct App {
 const TIME_MODE_BUFFER: usize = 50;
 
 impl App {
-    pub fn new(lang: String, mode: Mode, length: u64, layout: usize, hands: bool) -> Result<Self, String> {
-        let list = words::load(&lang)?;
+    /// `config` is the config file merged with command-line flags.
+    pub fn new(config: &Config) -> Result<Self, String> {
+        config.validate()?;
+        let words_dir = config.words_dir();
+        let list = words::load(&config.lang, words_dir.as_deref())?;
         let mut app = App {
             game: Game::Stratagem(Drill::new(0)),
             screen: Screen::Playing,
-            mode,
-            length: length.max(1),
-            lang,
+            mode: config.mode,
+            length: 0,
+            lang: config.lang.clone(),
             error: None,
             menu: None,
-            layout,
-            hands,
+            layout: Layout::by_name(&config.layout).unwrap_or(0),
+            hands: config.hands,
             help: false,
-            langs: words::available(),
+            vim_mode: config.vim_mode,
+            default_time: config.time,
+            default_words: config.words,
+            langs: words::available(words_dir.as_deref()),
+            words_dir,
             list,
         };
+        app.length = app.default_length(app.mode);
         app.restart();
         Ok(app)
+    }
+
+    fn default_length(&self, mode: Mode) -> u64 {
+        match mode {
+            Mode::Words => self.default_words,
+            Mode::Time | Mode::Stratagem => self.default_time,
+        }
     }
 
     pub fn restart(&mut self) {
@@ -162,7 +180,7 @@ impl App {
 
     fn select(&mut self, item: Item) {
         match item {
-            Item::Mode(m) if m != self.mode => (self.mode, self.length) = (m, m.default_length()),
+            Item::Mode(m) if m != self.mode => (self.mode, self.length) = (m, self.default_length(m)),
             Item::Mode(_) => {}
             Item::Length(n) => self.length = n,
             Item::Keyboard => {
@@ -178,7 +196,7 @@ impl App {
                     .position(|l| *l == self.lang)
                     .map_or(0, |i| (i + 1) % self.langs.len());
                 let l = self.langs[next].clone();
-                match words::load(&l) {
+                match words::load(&l, self.words_dir.as_deref()) {
                     Ok(list) => (self.lang, self.list) = (l, list),
                     Err(e) => {
                         self.error = Some(e);
@@ -197,8 +215,10 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('H') => self.hands = !self.hands,
-            KeyCode::Left | KeyCode::Char('h') => self.menu = Some(cursor.saturating_sub(1)),
-            KeyCode::Right | KeyCode::Char('l') => self.menu = Some((cursor + 1).min(last)),
+            KeyCode::Left => self.menu = Some(cursor.saturating_sub(1)),
+            KeyCode::Right => self.menu = Some((cursor + 1).min(last)),
+            KeyCode::Char('h') if self.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
+            KeyCode::Char('l') if self.vim_mode => self.menu = Some((cursor + 1).min(last)),
             KeyCode::Enter | KeyCode::Char(' ') => {
                 self.select(self.menu_items()[cursor].clone());
                 // The item list can shrink or grow after a mode change.
@@ -253,7 +273,7 @@ impl App {
                     _ => {}
                 },
                 Game::Stratagem(drill) => {
-                    if let Some(dir) = direction(code) {
+                    if let Some(dir) = direction(code, self.vim_mode) {
                         drill.input(dir, now);
                     }
                 }
@@ -323,14 +343,17 @@ impl App {
     }
 }
 
-/// Arrow keys, plus hjkl.
-// shortcut: hjkl always on; gate it behind `vim_mode` (default true) once config exists (phase 5).
-fn direction(code: KeyCode) -> Option<Dir> {
+/// Arrow keys, plus hjkl in vim mode.
+fn direction(code: KeyCode, vim: bool) -> Option<Dir> {
     match code {
-        KeyCode::Up | KeyCode::Char('k') => Some(Dir::Up),
-        KeyCode::Down | KeyCode::Char('j') => Some(Dir::Down),
-        KeyCode::Left | KeyCode::Char('h') => Some(Dir::Left),
-        KeyCode::Right | KeyCode::Char('l') => Some(Dir::Right),
+        KeyCode::Up => Some(Dir::Up),
+        KeyCode::Down => Some(Dir::Down),
+        KeyCode::Left => Some(Dir::Left),
+        KeyCode::Right => Some(Dir::Right),
+        KeyCode::Char('k') if vim => Some(Dir::Up),
+        KeyCode::Char('j') if vim => Some(Dir::Down),
+        KeyCode::Char('h') if vim => Some(Dir::Left),
+        KeyCode::Char('l') if vim => Some(Dir::Right),
         _ => None,
     }
 }
@@ -344,9 +367,23 @@ mod tests {
         app.on_key(KeyEvent::from(code), Instant::now())
     }
 
+    fn app(mode: Mode, length: u64) -> App {
+        let (time, words) = match mode {
+            Mode::Words => (30, length),
+            _ => (length, 25),
+        };
+        let config = Config {
+            mode,
+            time,
+            words,
+            ..Config::default()
+        };
+        App::new(&config).unwrap()
+    }
+
     #[test]
     fn menu_switches_mode_and_length() {
-        let mut app = App::new("english".into(), Mode::Time, 30, 0, false).unwrap();
+        let mut app = app(Mode::Time, 30);
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.menu, Some(0));
         // Cursor to "words", select it: defaults to 25 words.
@@ -388,7 +425,7 @@ mod tests {
 
     #[test]
     fn esc_abandons_running_test() {
-        let mut app = App::new("english".into(), Mode::Words, 10, 0, false).unwrap();
+        let mut app = app(Mode::Words, 10);
         press(&mut app, KeyCode::Char('a'));
         press(&mut app, KeyCode::Esc);
         assert!(!app.game.started());
@@ -397,7 +434,7 @@ mod tests {
 
     #[test]
     fn ctrl_backspace_deletes_word() {
-        let mut app = App::new("english".into(), Mode::Words, 10, 0, false).unwrap();
+        let mut app = app(Mode::Words, 10);
         press(&mut app, KeyCode::Char('a'));
         press(&mut app, KeyCode::Char('b'));
         app.on_key(
@@ -409,8 +446,39 @@ mod tests {
     }
 
     #[test]
+    fn config_sets_mode_lengths_and_vim_keys() {
+        let config = Config {
+            time: 60,
+            words: 50,
+            vim_mode: false,
+            ..Config::default()
+        };
+        let mut app = App::new(&config).unwrap();
+        assert_eq!((app.mode, app.length), (Mode::Time, 60));
+        press(&mut app, KeyCode::Esc);
+        // Without vim mode, `l` doesn't move the cursor; arrows do.
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(app.menu, Some(0));
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!((app.mode, app.length), (Mode::Words, 50));
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!((app.mode, app.length), (Mode::Stratagem, 60));
+        // hjkl are not directions either.
+        press(&mut app, KeyCode::Esc);
+        for c in "hjkl".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let Game::Stratagem(drill) = &app.game else {
+            panic!()
+        };
+        assert!(!drill.started());
+    }
+
+    #[test]
     fn stratagem_mode_takes_arrows_and_hjkl() {
-        let mut app = App::new("english".into(), Mode::Stratagem, 30, 0, false).unwrap();
+        let mut app = app(Mode::Stratagem, 30);
         assert!(
             !app.menu_items()
                 .iter()

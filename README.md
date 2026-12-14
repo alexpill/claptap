@@ -23,7 +23,7 @@ history of every run.
 
 claptap is younger than [ttyper](https://github.com/max-niederman/ttyper) or
 [smassh](https://github.com/kraanzu/smassh); it focuses on a dense, btop-like look and on stats.
-The [roadmap](docs/TODO.md) has what comes next: stats dashboard, code mode, config file, themes.
+The [roadmap](docs/TODO.md) has what comes next: stats dashboard, code mode, themes, a settings screen.
 
 ## Install
 
@@ -91,10 +91,33 @@ with the arrow keys or `hjkl`. A wrong input resets the code. Finish as many as 
 the timer runs out; you get stratagems per minute, accuracy, average time and best streak (codes
 entered without a mistake in a row), plus a graph of the time each one took.
 
+### Configuration
+
+Defaults live in `~/.config/claptap/config.toml` (`~/Library/Application Support/claptap` on
+macOS); every key is optional and command-line flags override them. Start from the commented
+template:
+
+```sh
+claptap --print-default-config > ~/.config/claptap/config.toml
+```
+
+```toml
+mode = "words"           # time, words or stratagem
+time = 60                # seconds, time and stratagem modes
+words = 50               # words mode
+lang = "french_1k"
+layout = "azerty"
+hands = true             # show the keyboard guide at startup
+vim_mode = false         # hjkl stop acting as arrows
+words_dir = "~/typing/words"
+```
+
+A typo or a bad value stops claptap with the line and column of the problem.
+
 ### Word lists and history
 
 Custom word lists: put whitespace-separated words in `~/.config/claptap/words/<name>.txt`
-and run `claptap --lang <name>`. A file named `english.txt` or `french.txt` replaces the built-in
+(or in `words_dir` from the config) and run `claptap --lang <name>`. A file named `english.txt` or `french.txt` replaces the built-in
 list. Built-in lists come from [wordfreq](words/README.md) (CC-BY-SA 4.0).
 
 Every finished test is appended to `~/.local/share/claptap/history.jsonl` (abandoned tests are

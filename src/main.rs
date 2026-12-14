@@ -1,4 +1,5 @@
 mod app;
+mod config;
 mod history;
 mod keyboard;
 mod stratagem;
@@ -15,15 +16,18 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use app::{App, Mode};
 
 /// A typing test for the terminal, with a stratagem-code drill.
+///
+/// Defaults come from config.toml in claptap's config directory (see --print-default-config);
+/// flags override it.
 #[derive(Parser)]
 #[command(version)]
 struct Args {
-    /// Word list: built-in (english, french, with _1k and _10k variants) or <config>/words/<name>.txt
-    #[arg(short, long, default_value = "english")]
-    lang: String,
+    /// Word list: built-in (english, french, with _1k and _10k variants) or <words_dir>/<name>.txt
+    #[arg(short, long)]
+    lang: Option<String>,
     /// Time mode: test length in seconds (also the stratagem round length)
-    #[arg(short, long, default_value_t = 30, conflicts_with = "words")]
-    time: u64,
+    #[arg(short, long, conflicts_with = "words")]
+    time: Option<u64>,
     /// Words mode: number of words to type
     #[arg(short, long)]
     words: Option<u64>,
@@ -31,11 +35,14 @@ struct Args {
     #[arg(short, long, conflicts_with = "words")]
     stratagem: bool,
     /// Keyboard layout for the on-screen guide: qwerty (US, ANSI), azerty, qwertz, colemak, dvorak, qwerty-uk (ISO)
-    #[arg(short = 'k', long, default_value = "qwerty")]
-    layout: String,
+    #[arg(short = 'k', long)]
+    layout: Option<String>,
     /// Show the on-screen keyboard and hands (toggle with H in normal mode)
     #[arg(long)]
     hands: bool,
+    /// Print a commented config.toml with the default values, then exit
+    #[arg(long)]
+    print_default_config: bool,
 }
 
 pub fn dirs() -> Option<ProjectDirs> {
@@ -58,24 +65,33 @@ pub fn with_rng<T>(f: impl FnOnce(&mut rand::rngs::StdRng) -> T) -> T {
 
 fn main() {
     let args = Args::parse();
-    let (mode, length) = match (args.words, args.stratagem) {
-        (Some(n), _) => (Mode::Words, n),
-        (None, true) => (Mode::Stratagem, args.time),
-        (None, false) => (Mode::Time, args.time),
-    };
-    let layout = match keyboard::Layout::by_name(&args.layout) {
-        Some(i) => i,
-        None => {
-            let name = &args.layout;
-            let names: Vec<_> = keyboard::LAYOUTS.iter().map(|l| l.name).collect();
-            eprintln!(
-                "claptap: unknown layout '{name}' (available: {})",
-                names.join(", ")
-            );
+    if args.print_default_config {
+        print!("{}", config::DEFAULT);
+        return;
+    }
+    let mut config = match config::load() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("claptap: {e}");
             std::process::exit(2);
         }
     };
-    let mut app = match App::new(args.lang, mode, length, layout, args.hands) {
+    if let Some(n) = args.time {
+        config.time = n;
+    }
+    if let Some(n) = args.words {
+        config.words = n;
+    }
+    config.mode = match (args.words, args.stratagem, args.time) {
+        (Some(_), _, _) => Mode::Words,
+        (None, true, _) => Mode::Stratagem,
+        (None, false, Some(_)) => Mode::Time,
+        (None, false, None) => config.mode,
+    };
+    config.lang = args.lang.unwrap_or(config.lang);
+    config.layout = args.layout.unwrap_or(config.layout);
+    config.hands |= args.hands;
+    let mut app = match App::new(&config) {
         Ok(app) => app,
         Err(e) => {
             eprintln!("claptap: {e}");

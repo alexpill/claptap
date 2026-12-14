@@ -1,0 +1,168 @@
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::app::Mode;
+use crate::keyboard::{LAYOUTS, Layout};
+
+/// `<config>/config.toml`. Every key is optional; command-line flags override them.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub mode: Mode,
+    /// Seconds for time and stratagem modes.
+    pub time: u64,
+    /// Word count for words mode.
+    pub words: u64,
+    pub lang: String,
+    pub layout: String,
+    pub hands: bool,
+    /// `hjkl` as arrows in stratagem mode and the config bar.
+    pub vim_mode: bool,
+    /// Folder of user word lists; `<config>/words` when unset. A leading `~` is the home dir.
+    pub words_dir: Option<PathBuf>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            mode: Mode::Time,
+            time: 30,
+            words: 25,
+            lang: "english".into(),
+            layout: "qwerty".into(),
+            hands: false,
+            vim_mode: true,
+            words_dir: None,
+        }
+    }
+}
+
+/// Printed by `--print-default-config`. A test checks it parses to `Config::default()`.
+pub const DEFAULT: &str = r#"# claptap configuration, in config.toml in claptap's config directory
+# (~/.config/claptap on Linux). Every key is optional; command-line flags override them.
+
+# Mode at startup: "time", "words" or "stratagem"
+mode = "time"
+# Seconds for time and stratagem modes
+time = 30
+# Number of words for words mode
+words = 25
+# Word list: built-in (english, french, with _1k and _10k variants) or <name>.txt in words_dir
+lang = "english"
+# Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
+layout = "qwerty"
+# Show the on-screen keyboard and hands at startup
+hands = false
+# hjkl work as arrows in stratagem mode and in the option bar
+vim_mode = true
+# Folder of your own word lists (<name>.txt); default: words/ next to this file
+# words_dir = "~/typing/words"
+"#;
+
+impl Config {
+    /// Parses and validates a config file's text.
+    pub fn parse(text: &str) -> Result<Config, String> {
+        let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Checks values serde can't: names and ranges. The word list is checked when loaded.
+    pub fn validate(&self) -> Result<(), String> {
+        if Layout::by_name(&self.layout).is_none() {
+            let names: Vec<_> = LAYOUTS.iter().map(|l| l.name).collect();
+            return Err(format!(
+                "unknown layout '{}' (available: {})",
+                self.layout,
+                names.join(", ")
+            ));
+        }
+        if self.time == 0 || self.words == 0 {
+            return Err("time and words must be at least 1".into());
+        }
+        Ok(())
+    }
+
+    /// Where user word lists are read from.
+    pub fn words_dir(&self) -> Option<PathBuf> {
+        match &self.words_dir {
+            Some(p) => {
+                let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
+                Some(expand_home(p, home.as_deref()))
+            }
+            None => crate::dirs().map(|d| d.config_dir().join("words")),
+        }
+    }
+}
+
+pub fn path() -> Option<PathBuf> {
+    crate::dirs().map(|d| d.config_dir().join("config.toml"))
+}
+
+/// Reads the config file; a missing file means defaults.
+pub fn load() -> Result<Config, String> {
+    let Some(path) = path() else {
+        return Ok(Config::default());
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Config::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {
+    match (path.strip_prefix("~"), home) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_text_matches_defaults() {
+        assert_eq!(Config::parse(DEFAULT).unwrap(), Config::default());
+        assert_eq!(Config::parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn partial_config_keeps_other_defaults() {
+        let c = Config::parse("mode = \"words\"\nwords = 50\nvim_mode = false").unwrap();
+        assert_eq!((c.mode, c.words, c.vim_mode), (Mode::Words, 50, false));
+        assert_eq!(c.time, 30);
+    }
+
+    #[test]
+    fn bad_config_is_an_error_not_a_panic() {
+        let unknown = Config::parse("lnag = \"french\"").unwrap_err();
+        assert!(unknown.contains("unknown field `lnag`"), "{unknown}");
+        let bad_mode = Config::parse("mode = \"zen\"").unwrap_err();
+        assert!(bad_mode.contains("unknown variant `zen`"), "{bad_mode}");
+        let bad_type = Config::parse("time = \"60\"").unwrap_err();
+        assert!(bad_type.contains("line 1"), "{bad_type}");
+        assert!(Config::parse("layout = \"bepo\"").unwrap_err().contains("azerty"));
+        assert!(Config::parse("words = 0").is_err());
+        assert!(Config::parse("time = -5").is_err());
+        assert!(Config::parse("not toml at all").is_err());
+    }
+
+    #[test]
+    fn words_dir_expands_home() {
+        let home = Path::new("/home/me");
+        assert_eq!(
+            expand_home(Path::new("~/lists"), Some(home)),
+            Path::new("/home/me/lists")
+        );
+        assert_eq!(
+            expand_home(Path::new("/srv/lists"), Some(home)),
+            Path::new("/srv/lists")
+        );
+        assert_eq!(expand_home(Path::new("~/x"), None), Path::new("~/x"));
+        // Only a whole `~` component is the home dir.
+        assert_eq!(expand_home(Path::new("~bob/x"), Some(home)), Path::new("~bob/x"));
+    }
+}
