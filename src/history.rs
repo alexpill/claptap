@@ -29,14 +29,7 @@ pub fn path() -> Option<PathBuf> {
     crate::dirs().map(|d| d.data_dir().join("history.jsonl"))
 }
 
-pub fn append(record: &Record) -> std::io::Result<()> {
-    append_to(
-        &path().ok_or_else(|| std::io::Error::other("no home directory"))?,
-        record,
-    )
-}
-
-fn append_to(path: &Path, record: &Record) -> std::io::Result<()> {
+pub fn append(path: &Path, record: &Record) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -64,7 +57,7 @@ pub fn read_all() -> std::io::Result<(Vec<Record>, usize)> {
     read_from(&path().ok_or_else(|| std::io::Error::other("no home directory"))?)
 }
 
-fn read_from(path: &Path) -> std::io::Result<(Vec<Record>, usize)> {
+pub fn read_from(path: &Path) -> std::io::Result<(Vec<Record>, usize)> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(parse(&text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((Vec::new(), 0)),
@@ -106,7 +99,7 @@ mod tests {
         );
         fs::create_dir_all(&dir).unwrap();
         fs::write(&path, format!("{GOOD}\n{{\"timestamp\":3,\"mo")).unwrap();
-        append_to(&path, &parse(GOOD).0.remove(0)).unwrap();
+        append(&path, &parse(GOOD).0.remove(0)).unwrap();
         let (records, skipped) = read_from(&path).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!((records.len(), skipped), (2, 1));

@@ -14,8 +14,9 @@ configurable keybindings and word lists, and a first-class Nix package.
 
 ## Status
 
-Phases 0 and 1 are done, plus parts of 2 (in-app config bar), 4 (stratagem drill), 5 (config file), 6 (themes) and 6b (settings screen, display options).
-Pick the next unchecked **(v0.1)** item from the milestone list in `docs/TODO.md`, then phase order.
+The public v0.1 milestone is done (the repo is public; the `v0.1.0` tag is not pushed yet).
+Phases 0 and 1 are mostly done, plus parts of 2 (in-app config bar), 4 (stratagem drill), 5 (config file), 6 (themes) and 6b (settings screen, display options).
+Pick the next unchecked item in `docs/TODO.md` in phase order.
 
 ## Stack
 

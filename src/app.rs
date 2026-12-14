@@ -107,6 +107,8 @@ pub struct App {
     pub config_read_only: bool,
     /// Config line for the last change that couldn't be saved, to copy into the config's source.
     pub unsaved: Option<String>,
+    /// Where finished tests are appended; `None` doesn't save (tests).
+    pub history_path: Option<PathBuf>,
     words_dir: Option<PathBuf>,
     langs: Vec<String>,
     list: Vec<String>,
@@ -145,6 +147,7 @@ impl App {
             config_path: None,
             config_read_only: false,
             unsaved: None,
+            history_path: None,
             langs: words::available(words_dir.as_deref()),
             words_dir,
             list,
@@ -479,9 +482,11 @@ impl App {
                 Screen::StratagemResults(s)
             }
         };
-        self.error = history::append(&record)
-            .err()
-            .map(|e| format!("history not saved: {e}"));
+        if let Some(path) = &self.history_path {
+            self.error = history::append(path, &record)
+                .err()
+                .map(|e| format!("history not saved: {e}"));
+        }
     }
 }
 
@@ -575,6 +580,40 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(!app.game.started());
         assert!(press(&mut app, KeyCode::Char('q')));
+    }
+
+    #[test]
+    fn only_finished_tests_are_saved() {
+        let dir = std::env::temp_dir().join(format!("claptap-history-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Words, 10);
+        app.history_path = Some(path.clone());
+        let type_word = |app: &mut App| {
+            let Game::Typing(test) = &app.game else { panic!() };
+            let word = test.words[test.typed.len() - 1].clone();
+            for c in word.chars() {
+                press(app, KeyCode::Char(c));
+            }
+        };
+        // Abandoned with Tab, then with Esc: nothing written.
+        type_word(&mut app);
+        press(&mut app, KeyCode::Tab);
+        type_word(&mut app);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Esc);
+        assert!(!path.exists());
+        // A finished test is one line.
+        for i in 0..10 {
+            type_word(&mut app);
+            if i < 9 {
+                press(&mut app, KeyCode::Char(' '));
+            }
+        }
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (records, skipped) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((records.len(), skipped), (1, 0));
+        assert_eq!((records[0].mode.as_str(), records[0].mode_value), ("words", 10));
     }
 
     #[test]

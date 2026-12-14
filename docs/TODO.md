@@ -48,7 +48,7 @@ The short list, in suggested order. Each item lives in its phase below with the 
     every built-in list is non-empty, has no duplicates and no whitespace in words.
   - The config bar's language item is now a single item that cycles through lists (they no longer fit as one item each).
 - [ ] More languages: german, spanish, italian, portuguese (add them to `LANGS` in `scripts/wordlists.py`, extend its blocklist)
-- [ ] Don't count a test that was abandoned with Tab/Esc before finishing (today nothing is saved — keep it that way, add a test)
+- [x] Don't count a test that was abandoned with Tab/Esc before finishing (`App::history_path`, tested)
 
 ## Phase 2 — Modes and options
 

@@ -117,6 +117,7 @@ fn main() {
     };
 
     app.config_path = config::path();
+    app.history_path = history::path();
     let mut terminal = ratatui::init();
     // The cursor only shows for `caret = "bar"`; other carets are drawn as styled text.
     let _ = execute!(std::io::stdout(), SetCursorStyle::SteadyBar);
