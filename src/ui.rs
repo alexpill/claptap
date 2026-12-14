@@ -8,14 +8,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Paragraph};
 
 use crate::app::{App, Game, Item, Mode, Screen, SettingsView};
+use crate::display::{self, BIG_HEIGHT, Caret};
 use crate::keyboard::{self, FINGER_NAMES, Layout as KeyLayout};
 use crate::settings;
 use crate::stratagem::{self, Drill, DrillStats};
 use crate::theme::Theme;
 use crate::typing::{Next, Stats, Test};
 
-/// Lines of words shown at once while typing.
-const VISIBLE_LINES: usize = 3;
 /// Smallest terminal that fits the results summary and graph; the config bar can ask for more.
 const MIN_WIDTH: u16 = 70;
 const MIN_HEIGHT: u16 = 16;
@@ -77,13 +76,13 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     match (&app.screen, &app.game) {
         _ if app.settings.is_some() => draw_settings(f, app, app.settings.as_ref().unwrap(), body),
         (Screen::Playing, Game::Typing(test)) => match app.layout {
-            i if app.hands && body.height >= KEYBOARD_HEIGHT + VISIBLE_LINES as u16 + 4 => {
+            i if app.hands && body.height >= KEYBOARD_HEIGHT + words_panel_height(app) + 2 => {
                 let [words, keys] =
                     Layout::vertical([Constraint::Fill(1), Constraint::Length(KEYBOARD_HEIGHT)]).areas(body);
-                draw_typing(f, t, test, words);
+                draw_typing(f, app, test, words, now);
                 draw_keyboard(f, t, &keyboard::LAYOUTS[i], test.next_key(), keys);
             }
-            _ => draw_typing(f, t, test, body),
+            _ => draw_typing(f, app, test, body, now),
         },
         (Screen::Playing, Game::Stratagem(drill)) => draw_stratagem(f, t, drill, body, now),
         (Screen::Results(stats), _) => draw_results(f, t, stats, body),
@@ -316,18 +315,20 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
     let stat = |label: &'static str, value: String| [format!(" {label} ").fg(t.dim), value.bold()];
     let left = |elapsed: f64| format!("{:.0}s", (app.length as f64 - elapsed).max(0.0).ceil());
     let stats = match &app.game {
-        Game::Typing(t) => [
-            stat("wpm", format!("{:.0}", t.live_wpm(now))),
-            stat("acc", format!("{:.0}%", t.live_accuracy())),
-            match app.mode {
-                Mode::Words => stat(
-                    "words",
-                    format!("{}/{}", t.typed.len() - usize::from(!t.finished()), app.length),
-                ),
-                _ => stat("left", left(t.elapsed(now))),
-            },
-        ]
-        .concat(),
+        Game::Typing(test) => {
+            let (label, mut value) = counter(app, test, now);
+            if label == "left" {
+                value.push('s');
+            }
+            let live = app.config.live_stats.then(|| {
+                [
+                    stat("wpm", format!("{:.0}", test.live_wpm(now))),
+                    stat("acc", format!("{:.0}%", test.live_accuracy())),
+                ]
+                .concat()
+            });
+            [live.unwrap_or_default(), stat(label, value).to_vec()].concat()
+        }
         Game::Stratagem(d) => [
             stat("done", d.times.len().to_string()),
             stat("streak", d.streak.to_string()),
@@ -339,15 +340,53 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
     Line::from(stats)
 }
 
-fn draw_typing(f: &mut Frame, t: &Theme, test: &Test, area: Rect) {
-    let width = area.width.saturating_sub(4).min(80);
-    let height = VISIBLE_LINES as u16 + 2;
-    let [_, mid, _] = Layout::vertical([
-        Constraint::Fill(1),
+/// Time left (or words done) for the top bar and the big digits.
+fn counter(app: &App, test: &Test, now: Instant) -> (&'static str, String) {
+    match app.mode {
+        Mode::Words => (
+            "words",
+            format!(
+                "{}/{}",
+                test.typed.len() - usize::from(!test.finished()),
+                app.length
+            ),
+        ),
+        _ => (
+            "left",
+            format!("{:.0}", (app.length as f64 - test.elapsed(now)).max(0.0).ceil()),
+        ),
+    }
+}
+
+/// Height of the words panel with the configured lines and spacing, borders included.
+fn words_panel_height(app: &App) -> u16 {
+    display::rows(app.config.lines as usize, app.config.line_spacing as usize) as u16 + 2
+}
+
+fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) {
+    let (t, c) = (&app.theme, &app.config);
+    let width = area.width.saturating_sub(4).min(c.line_width as u16);
+    let spacing = c.line_spacing as usize;
+    let visible = display::fit_lines(c.lines as usize, spacing, area.height.saturating_sub(2) as usize);
+    let height = display::rows(visible, spacing) as u16 + 2;
+
+    // Big digits above the panel, only when they fit around it.
+    let big = c
+        .big_digits
+        .then(|| big_digits(app, test, now))
+        .filter(|(lines, w)| *w <= area.width && height + (lines.len() as u16) < area.height)
+        .map(|(lines, _)| lines);
+    let big_height = big.as_ref().map_or(0, |b| b.len() as u16 + 1);
+    let group = centered(area, area.width, height + big_height);
+    let [digits, _, mid] = Layout::vertical([
+        Constraint::Length(big_height.saturating_sub(1)),
+        Constraint::Length(big_height.min(1)),
         Constraint::Length(height),
-        Constraint::Fill(1),
     ])
-    .areas(area);
+    .areas(group);
+    if let Some(lines) = big {
+        f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), digits);
+    }
     let [_, rect, _] = Layout::horizontal([
         Constraint::Fill(1),
         Constraint::Length(width + 4),
@@ -357,58 +396,129 @@ fn draw_typing(f: &mut Frame, t: &Theme, test: &Test, area: Rect) {
 
     let title = if test.started() { "typing" } else { "start typing" };
     let block = panel(t, title).padding(ratatui::widgets::Padding::horizontal(1));
-    let (lines, cursor_line) = word_lines(t, test, width as usize);
-    let first = cursor_line
-        .saturating_sub(1)
-        .min(lines.len().saturating_sub(VISIBLE_LINES));
-    let shown: Vec<Line> = lines.into_iter().skip(first).take(VISIBLE_LINES).collect();
+    let inner = block.inner(rect);
+    let (lines, (cursor_line, cursor_col)) = word_lines(t, c.caret, test, width as usize);
+    let first = display::first_visible(cursor_line, lines.len(), visible);
+    let mut shown = Vec::new();
+    for line in lines.into_iter().skip(first).take(visible) {
+        if !shown.is_empty() {
+            shown.extend(std::iter::repeat_n(Line::default(), spacing));
+        }
+        shown.push(line);
+    }
     f.render_widget(Paragraph::new(shown).block(block), rect);
+    // The bar caret is the terminal's own cursor (bar-shaped by main); hidden behind menus.
+    if c.caret == Caret::Bar && app.menu.is_none() && !app.help && cursor_line >= first {
+        let y = inner.y + ((cursor_line - first) * (spacing + 1)) as u16;
+        let x = inner.x + cursor_col as u16;
+        if y < inner.bottom() && x < inner.right() {
+            f.set_cursor_position((x, y));
+        }
+    }
 }
 
-/// Wraps the words into lines of at most `width` columns; returns the lines and the cursor's line.
-fn word_lines(t: &Theme, test: &Test, width: usize) -> (Vec<Line<'static>>, usize) {
-    let current = test.typed.len() - 1;
-    let mut lines = vec![Line::default()];
-    let mut col = 0;
-    let mut cursor_line = 0;
-
-    for (i, word) in test.words.iter().enumerate() {
-        let target: Vec<char> = word.chars().collect();
-        let typed: Vec<char> = test.typed.get(i).map(|t| t.chars().collect()).unwrap_or_default();
-        let len = target.len().max(typed.len());
-        if col > 0 && col + len > width {
-            lines.push(Line::default());
-            col = 0;
-        }
-        if i == current {
-            cursor_line = lines.len() - 1;
-        }
-        let line = lines.last_mut().unwrap();
-        for j in 0..len {
-            let (ch, mut style) = match (target.get(j), typed.get(j)) {
-                (Some(want), Some(c)) if want == c => (*want, Style::new().fg(t.text)),
-                // Never color alone: wrong is bold + underlined, extra is struck out, missed is dim + underlined.
-                (Some(want), Some(_)) => (*want, Style::new().fg(t.error).bold().underlined()),
-                // Extra characters typed past the end of the word.
-                (None, Some(c)) => (*c, Style::new().fg(t.error).crossed_out()),
-                (Some(want), None) if i < current => (*want, Style::new().fg(t.dim).underlined()),
-                (Some(want), None) => (*want, Style::new().fg(t.dim)),
-                (None, None) => unreachable!(),
-            };
-            if i == current && j == typed.len() {
-                style = style.reversed();
-            }
-            line.push_span(Span::styled(ch.to_string(), style));
-        }
-        let space = if i == current && typed.len() >= len {
-            Style::new().reversed()
-        } else {
-            Style::new()
-        };
-        line.push_span(Span::styled(" ", space));
-        col += len + 1;
+/// tty-clock style time left (or words done) and wpm, with small labels under them, and their width.
+fn big_digits(app: &App, test: &Test, now: Instant) -> (Vec<Line<'static>>, u16) {
+    let t = &app.theme;
+    let mut items = vec![(counter(app, test, now), t.text)];
+    if app.config.live_stats {
+        items.push((("wpm", format!("{:.0}", test.live_wpm(now))), t.accent));
     }
-    (lines, cursor_line)
+    let drawn: Vec<_> = items
+        .into_iter()
+        .filter_map(|((label, value), color)| Some((label, display::big(&value)?, color)))
+        .collect();
+    const GAP: &str = "        ";
+    let mut lines: Vec<Line> = (0..BIG_HEIGHT)
+        .map(|row| {
+            let spans = drawn.iter().enumerate().flat_map(|(i, (_, rows, color))| {
+                let gap = if i > 0 { GAP } else { "" };
+                [
+                    gap.into(),
+                    Span::styled(rows[row].clone(), Style::new().fg(*color)),
+                ]
+            });
+            Line::from_iter(spans)
+        })
+        .collect();
+    let labels = drawn.iter().enumerate().flat_map(|(i, (label, rows, _))| {
+        let gap = if i > 0 { GAP } else { "" };
+        let w = rows[0].chars().count();
+        [gap.into(), format!("{label:^w$}").fg(t.dim)]
+    });
+    lines.push(Line::from_iter(labels));
+    let width = lines[0].width() as u16;
+    (lines, width)
+}
+
+/// The caret on a character (or the space after a word) in the chosen style.
+fn caret(t: &Theme, caret: Caret, style: Style) -> Style {
+    match caret {
+        Caret::Block => style.reversed(),
+        Caret::Underline => style.fg(t.accent).bold().underlined(),
+        Caret::Bar => style,
+    }
+}
+
+/// Wraps the words into lines of at most `width` columns; returns the lines and the
+/// caret's line and column.
+fn word_lines(
+    t: &Theme,
+    style_choice: Caret,
+    test: &Test,
+    width: usize,
+) -> (Vec<Line<'static>>, (usize, usize)) {
+    let current = test.typed.len() - 1;
+    let typed_chars =
+        |i: usize| -> Vec<char> { test.typed.get(i).map(|t| t.chars().collect()).unwrap_or_default() };
+    let lens: Vec<usize> = test
+        .words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| w.chars().count().max(typed_chars(i).len()))
+        .collect();
+    let ranges = display::wrap(&lens, width);
+    let cursor_line = display::line_of(&ranges, current);
+    let cursor_col = ranges[cursor_line]
+        .clone()
+        .take_while(|&i| i < current)
+        .map(|i| lens[i] + 1)
+        .sum::<usize>()
+        + typed_chars(current).len();
+    let mut lines = Vec::new();
+
+    for range in ranges {
+        let mut line = Line::default();
+        for i in range {
+            let target: Vec<char> = test.words[i].chars().collect();
+            let typed = typed_chars(i);
+            let len = lens[i];
+            for j in 0..len {
+                let (ch, mut style) = match (target.get(j), typed.get(j)) {
+                    (Some(want), Some(c)) if want == c => (*want, Style::new().fg(t.text)),
+                    // Never color alone: wrong is bold + underlined, extra is struck out, missed is dim + underlined.
+                    (Some(want), Some(_)) => (*want, Style::new().fg(t.error).bold().underlined()),
+                    // Extra characters typed past the end of the word.
+                    (None, Some(c)) => (*c, Style::new().fg(t.error).crossed_out()),
+                    (Some(want), None) if i < current => (*want, Style::new().fg(t.dim).underlined()),
+                    (Some(want), None) => (*want, Style::new().fg(t.dim)),
+                    (None, None) => unreachable!(),
+                };
+                if i == current && j == typed.len() {
+                    style = caret(t, style_choice, style);
+                }
+                line.push_span(Span::styled(ch.to_string(), style));
+            }
+            let space = if i == current && typed.len() >= len {
+                caret(t, style_choice, Style::new())
+            } else {
+                Style::new()
+            };
+            line.push_span(Span::styled(" ", space));
+        }
+        lines.push(line);
+    }
+    (lines, (cursor_line, cursor_col))
 }
 
 fn centered(area: Rect, width: u16, height: u16) -> Rect {

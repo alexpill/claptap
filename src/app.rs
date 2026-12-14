@@ -333,7 +333,14 @@ impl App {
             },
             Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
             Field::Hands => self.hands = c.hands,
-            Field::VimMode => {}
+            // Read from the config at each draw.
+            Field::VimMode
+            | Field::LineWidth
+            | Field::Lines
+            | Field::LineSpacing
+            | Field::LiveStats
+            | Field::Caret
+            | Field::BigDigits => {}
             Field::Theme | Field::Colors => match c.theme() {
                 Ok(t) => self.theme = t,
                 Err(e) => {
@@ -638,7 +645,7 @@ mod tests {
                 ))
         );
         // Last row is the words folder: enter edits, typing goes into the text.
-        for _ in 0..5 {
+        for _ in 0..20 {
             press(&mut app, KeyCode::Down);
         }
         press(&mut app, KeyCode::Enter);

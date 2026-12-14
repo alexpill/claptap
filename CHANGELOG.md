@@ -20,6 +20,9 @@ All notable changes to this project are documented here. The format follows
   preview) and are saved to `config.toml`, keeping your comments. A read-only config (Nix store
   link, no write permission) is never overwritten: changes last for the session and the screen
   shows the line to add.
+- Display settings (in the config and the settings screen's `display` group): `line_width`,
+  `lines`, `line_spacing`, `live_stats`, `caret` (`block`, `bar`, `underline`) and
+  `big_digits`, tty-clock style time left and wpm above the words when they fit.
 - `NO_COLOR` is respected; RGB themes fall back to 256 colors unless `COLORTERM` says truecolor
   (`colors` in the config overrides the detection).
 

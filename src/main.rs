@@ -1,5 +1,6 @@
 mod app;
 mod config;
+mod display;
 mod history;
 mod keyboard;
 mod settings;
@@ -13,7 +14,9 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use directories::ProjectDirs;
+use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::execute;
 
 use app::{App, Mode};
 
@@ -107,7 +110,10 @@ fn main() {
 
     app.config_path = config::path();
     let mut terminal = ratatui::init();
+    // The cursor only shows for `caret = "bar"`; other carets are drawn as styled text.
+    let _ = execute!(std::io::stdout(), SetCursorStyle::SteadyBar);
     let result = run(&mut terminal, &mut app);
+    let _ = execute!(std::io::stdout(), SetCursorStyle::DefaultUserShape);
     ratatui::restore();
     if let Err(e) = result {
         eprintln!("claptap: {e}");

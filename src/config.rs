@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::app::Mode;
+use crate::display::Caret;
 use crate::keyboard::{LAYOUTS, Layout};
 use crate::theme::{Colors, Theme, ThemeSpec};
 
@@ -28,6 +29,17 @@ pub struct Config {
     pub colors: Colors,
     /// User themes, `[themes.<name>]` tables.
     pub themes: BTreeMap<String, ThemeSpec>,
+    /// Widest line of words, in columns (the terminal's width still limits it).
+    pub line_width: u64,
+    /// Lines of words shown at once while typing.
+    pub lines: u64,
+    /// Blank rows between lines of words.
+    pub line_spacing: u64,
+    /// Live wpm and accuracy while typing.
+    pub live_stats: bool,
+    pub caret: Caret,
+    /// Timer and wpm in big digits above the words when the terminal is large enough.
+    pub big_digits: bool,
 }
 
 impl Default for Config {
@@ -44,6 +56,12 @@ impl Default for Config {
             theme: "terminal".into(),
             colors: Colors::Auto,
             themes: BTreeMap::new(),
+            line_width: 80,
+            lines: 3,
+            line_spacing: 0,
+            live_stats: true,
+            caret: Caret::Block,
+            big_digits: false,
         }
     }
 }
@@ -74,6 +92,21 @@ theme = "terminal"
 # "auto" (NO_COLOR turns colors off, COLORTERM=truecolor keeps exact colors, else 256 colors),
 # "truecolor", "256" or "none"
 colors = "auto"
+
+# Display: a terminal app can't change its font size (your terminal does, ctrl +/-),
+# these give the same comfort.
+# Widest line of words, in columns (20-500, the terminal's width still limits it)
+line_width = 80
+# Lines of words shown while typing (1-10)
+lines = 3
+# Blank lines between lines of words (0-2)
+line_spacing = 0
+# Live wpm and accuracy while typing (the time left or word count stays)
+live_stats = true
+# Caret: "block", "bar" (the terminal's own cursor) or "underline"
+caret = "block"
+# Time left and wpm in big digits above the words, when the terminal is large enough
+big_digits = false
 
 # Your own theme: set theme = "mine". Colors are #rrggbb, 0-255 or names (red, light-blue...);
 # the ones you leave out come from `base` (a built-in theme, default terminal).
@@ -111,6 +144,19 @@ impl Config {
         }
         if self.time == 0 || self.words == 0 {
             return Err("time and words must be at least 1".into());
+        }
+        for (key, value, range) in [
+            ("line_width", self.line_width, 20..=500),
+            ("lines", self.lines, 1..=10),
+            ("line_spacing", self.line_spacing, 0..=2),
+        ] {
+            if !range.contains(&value) {
+                return Err(format!(
+                    "{key} must be between {} and {} (got {value})",
+                    range.start(),
+                    range.end()
+                ));
+            }
         }
         Theme::resolve(&self.theme, &self.themes)?;
         Ok(())
@@ -189,6 +235,23 @@ mod tests {
         assert!(Config::parse("words = 0").is_err());
         assert!(Config::parse("time = -5").is_err());
         assert!(Config::parse("not toml at all").is_err());
+    }
+
+    #[test]
+    fn display_settings() {
+        let c = Config::parse("line_width = 60\nlines = 1\nline_spacing = 2\ncaret = \"bar\"").unwrap();
+        assert_eq!((c.line_width, c.lines, c.line_spacing), (60, 1, 2));
+        assert_eq!(c.caret, Caret::Bar);
+        let narrow = Config::parse("line_width = 10").unwrap_err();
+        assert_eq!(narrow, "line_width must be between 20 and 500 (got 10)");
+        assert!(Config::parse("lines = 0").is_err());
+        assert!(Config::parse("lines = 11").is_err());
+        assert!(Config::parse("line_spacing = 3").is_err());
+        assert!(
+            Config::parse("caret = \"beam\"")
+                .unwrap_err()
+                .contains("underline")
+        );
     }
 
     #[test]

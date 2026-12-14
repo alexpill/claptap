@@ -8,6 +8,7 @@ use toml_edit::{DocumentMut, Value};
 
 use crate::app::Mode;
 use crate::config::{self, Config};
+use crate::display::Caret;
 use crate::keyboard::LAYOUTS;
 use crate::theme::{self, Colors};
 
@@ -23,6 +24,12 @@ pub enum Field {
     Theme,
     Colors,
     WordsDir,
+    LineWidth,
+    Lines,
+    LineSpacing,
+    LiveStats,
+    Caret,
+    BigDigits,
 }
 
 /// Display order, by group.
@@ -30,6 +37,17 @@ pub const GROUPS: &[(&str, &[Field])] = &[
     ("test", &[Field::Mode, Field::Time, Field::Words, Field::Lang]),
     ("keyboard", &[Field::Layout, Field::Hands, Field::VimMode]),
     ("look", &[Field::Theme, Field::Colors]),
+    (
+        "display",
+        &[
+            Field::LineWidth,
+            Field::Lines,
+            Field::LineSpacing,
+            Field::LiveStats,
+            Field::Caret,
+            Field::BigDigits,
+        ],
+    ),
     ("files", &[Field::WordsDir]),
 ];
 
@@ -37,8 +55,11 @@ pub fn fields() -> impl Iterator<Item = Field> {
     GROUPS.iter().flat_map(|(_, f)| f.iter().copied())
 }
 
-const TIMES: [u64; 4] = [15, 30, 60, 120];
-const WORDS: [u64; 4] = [10, 25, 50, 100];
+const TIMES: &[u64] = &[15, 30, 60, 120];
+const WORDS: &[u64] = &[10, 25, 50, 100];
+const LINE_WIDTHS: &[u64] = &[40, 60, 80, 100, 120];
+const LINES: &[u64] = &[1, 2, 3, 4, 5];
+const LINE_SPACINGS: &[u64] = &[0, 1, 2];
 
 impl Field {
     /// The key in `config.toml`.
@@ -54,6 +75,12 @@ impl Field {
             Field::Theme => "theme",
             Field::Colors => "colors",
             Field::WordsDir => "words_dir",
+            Field::LineWidth => "line_width",
+            Field::Lines => "lines",
+            Field::LineSpacing => "line_spacing",
+            Field::LiveStats => "live_stats",
+            Field::Caret => "caret",
+            Field::BigDigits => "big_digits",
         }
     }
 
@@ -69,6 +96,12 @@ impl Field {
             Field::Theme => "Colors; [themes.<name>] in config.toml adds your own",
             Field::Colors => "auto: none with NO_COLOR, exact if COLORTERM=truecolor, else 256",
             Field::WordsDir => "Folder of your own word lists; enter to edit, empty for the default",
+            Field::LineWidth => "Widest line of words, in columns (the terminal's width still limits it)",
+            Field::Lines => "Lines of words shown while typing",
+            Field::LineSpacing => "Blank lines between lines of words",
+            Field::LiveStats => "Live wpm and accuracy while typing (the time left or word count stays)",
+            Field::Caret => "block, bar (the terminal's own cursor, in its color) or underline",
+            Field::BigDigits => "Time left and wpm in big digits above the words, when they fit",
         }
     }
 
@@ -99,6 +132,12 @@ pub fn value(c: &Config, f: Field) -> String {
             (None, Some(default)) => format!("default ({})", tilde(&default)),
             (None, None) => "default".into(),
         },
+        Field::LineWidth => c.line_width.to_string(),
+        Field::Lines => c.lines.to_string(),
+        Field::LineSpacing => c.line_spacing.to_string(),
+        Field::LiveStats => on_off(c.live_stats),
+        Field::Caret => c.caret.name().into(),
+        Field::BigDigits => on_off(c.big_digits),
     }
 }
 
@@ -113,7 +152,7 @@ pub fn tilde(p: &Path) -> String {
 
 /// Values a choice field cycles through; `langs` are the available word lists.
 fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
-    let numbers = |list: [u64; 4], current: u64| {
+    let numbers = |list: &[u64], current: u64| {
         let mut v = list.to_vec();
         if !v.contains(&current) {
             v.push(current);
@@ -127,7 +166,13 @@ fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::Words => numbers(WORDS, c.words),
         Field::Lang => langs.to_vec(),
         Field::Layout => LAYOUTS.iter().map(|l| l.name.into()).collect(),
-        Field::Hands | Field::VimMode => vec!["off".into(), "on".into()],
+        Field::LineWidth => numbers(LINE_WIDTHS, c.line_width),
+        Field::Lines => numbers(LINES, c.lines),
+        Field::LineSpacing => numbers(LINE_SPACINGS, c.line_spacing),
+        Field::Caret => Caret::ALL.iter().map(|c| c.name().into()).collect(),
+        Field::Hands | Field::VimMode | Field::LiveStats | Field::BigDigits => {
+            vec!["off".into(), "on".into()]
+        }
         Field::Theme => theme::BUILT_IN
             .iter()
             .map(|t| t.to_string())
@@ -166,6 +211,12 @@ pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
         Field::Theme => c.theme = v.clone(),
         Field::Colors => c.colors = *Colors::ALL.iter().find(|x| x.name() == v).unwrap(),
         Field::WordsDir => return false,
+        Field::LineWidth => c.line_width = v.parse().unwrap(),
+        Field::Lines => c.lines = v.parse().unwrap(),
+        Field::LineSpacing => c.line_spacing = v.parse().unwrap(),
+        Field::LiveStats => c.live_stats = v == "on",
+        Field::Caret => c.caret = *Caret::ALL.iter().find(|x| x.name() == v).unwrap(),
+        Field::BigDigits => c.big_digits = v == "on",
     }
     true
 }
@@ -183,6 +234,11 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
         Field::Words => (c.words as i64).into(),
         Field::Hands => c.hands.into(),
         Field::VimMode => c.vim_mode.into(),
+        Field::LineWidth => (c.line_width as i64).into(),
+        Field::Lines => (c.lines as i64).into(),
+        Field::LineSpacing => (c.line_spacing as i64).into(),
+        Field::LiveStats => c.live_stats.into(),
+        Field::BigDigits => c.big_digits.into(),
         Field::WordsDir => c.words_dir.as_ref()?.display().to_string().into(),
         _ => value(c, f).into(),
     })
@@ -287,6 +343,29 @@ mod tests {
     }
 
     #[test]
+    fn display_fields_cycle() {
+        let mut c = Config::default();
+        cycle(&mut c, Field::LineWidth, 1, &[]);
+        assert_eq!(c.line_width, 100);
+        cycle(&mut c, Field::Lines, -1, &[]);
+        assert_eq!(c.lines, 2);
+        cycle(&mut c, Field::LineSpacing, -1, &[]);
+        assert_eq!(c.line_spacing, 2);
+        cycle(&mut c, Field::LiveStats, 1, &[]);
+        assert!(!c.live_stats);
+        cycle(&mut c, Field::Caret, 1, &[]);
+        assert_eq!(c.caret, Caret::Bar);
+        cycle(&mut c, Field::BigDigits, 1, &[]);
+        assert!(c.big_digits);
+        // A width from the config file that isn't a preset stays reachable.
+        c.line_width = 72;
+        cycle(&mut c, Field::LineWidth, 1, &[]);
+        assert_eq!(c.line_width, 80);
+        cycle(&mut c, Field::LineWidth, -1, &[]);
+        assert_eq!(c.line_width, 60);
+    }
+
+    #[test]
     fn user_themes_are_choices() {
         let mut c = Config::parse("[themes.mine]\nbase = \"nord\"").unwrap();
         c.theme = "dracula".into();
@@ -304,6 +383,12 @@ mod tests {
         c.theme = "mine".into();
         c.colors = Colors::Indexed;
         c.hands = true;
+        c.line_width = 100;
+        c.lines = 5;
+        c.line_spacing = 1;
+        c.live_stats = false;
+        c.caret = Caret::Underline;
+        c.big_digits = true;
         set_words_dir(&mut c, " ~/my lists ");
         let mut text = config::DEFAULT.to_string() + "[themes.mine]\nbase = \"nord\"\n";
         for f in fields() {

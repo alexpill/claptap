@@ -224,11 +224,19 @@ the display settings below give the same comfort.
     session, the screen shows the TOML line to add. No overlay file on purpose: it would silently
     win over the declarative config.
 - [x] Theme picker with live preview
-- [ ] Settings for keys added later (display options below, punctuation, pace caret...): one `Field` each
-- [ ] Display: max line width, visible lines (3 by default), line spacing (blank line between lines)
-- [ ] Big digits (tty-clock style) for the live timer and wpm when the terminal is large enough
-- [ ] Hide live wpm/accuracy while typing (some find it distracting)
-- [ ] Caret style: block, bar, underline
+- [ ] Settings for keys added later (punctuation, pace caret...): one `Field` each
+  - Done for the display options below (`display` group).
+- [x] Display: max line width, visible lines (3 by default), line spacing (blank line between lines)
+  - `line_width` (80), `lines` (3, 1–10), `line_spacing` (0–2); `src/display.rs` wraps and picks
+    the visible window, fewer lines are shown when the terminal is too short.
+- [x] Big digits (tty-clock style) for the live timer and wpm when the terminal is large enough
+  - `big_digits` (off by default), drawn above the words only when there is room left.
+- [x] Hide live wpm/accuracy while typing (some find it distracting)
+  - `live_stats = false`; the time left or word count stays.
+- [x] Caret style: block, bar, underline
+  - `bar` is the terminal's own cursor (bar shape set at startup, restored on exit), so its color
+    is the terminal's, not the theme's.
+- [ ] Big digits for the stratagem timer too
 
 ## Phase 7 — Packaging and release
 

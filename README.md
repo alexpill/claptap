@@ -20,6 +20,8 @@ history of every run.
 - **Stratagem drill**: Helldivers-inspired arrow codes against the clock, with arrows or `hjkl`
 - **Vim-flavored**: `esc` enters normal mode to change options without leaving the keyboard
 - **Settings screen** with live preview, saved to a plain `config.toml` you can also edit by hand
+- **Display options** in place of a font size: line width, lines shown, line spacing, caret
+  (block, bar, underline), hidden live stats, tty-clock style big digits for the timer and wpm
 - **Themes**: follows your terminal's colors by default, or gruvbox, catppuccin, nord,
   tokyonight, dracula, or your own
 - **Readable without color**: errors are underlined, struck out or reversed, not only red;
@@ -122,7 +124,17 @@ hands = true             # show the keyboard guide at startup
 vim_mode = false         # hjkl stop acting as arrows
 words_dir = "~/typing/words"
 theme = "nord"
+line_width = 60          # columns of words (the terminal's width still limits it)
+lines = 4                # lines of words shown while typing
+line_spacing = 1         # blank lines between them
+live_stats = false       # hide wpm and accuracy while typing
+caret = "bar"            # block, bar or underline
+big_digits = true        # time left and wpm in big digits, when the terminal is large enough
 ```
+
+A terminal app can't change its font size (your terminal does it, often with `ctrl +`/`ctrl -`);
+the display keys above give the same comfort. `caret = "bar"` uses the terminal's own cursor,
+so it takes the terminal's cursor color rather than the theme's.
 
 A typo or a bad value stops claptap with the line and column of the problem.
 
