@@ -19,11 +19,14 @@ history of every run.
   qwerty, azerty, qwertz, colemak, dvorak and qwerty-uk
 - **Stratagem drill**: Helldivers-inspired arrow codes against the clock, with arrows or `hjkl`
 - **Vim-flavored**: `esc` enters normal mode to change options without leaving the keyboard
-- **Readable without color**: errors are underlined, struck out or reversed, not only red
+- **Themes**: follows your terminal's colors by default, or gruvbox, catppuccin, nord,
+  tokyonight, dracula, or your own
+- **Readable without color**: errors are underlined, struck out or reversed, not only red;
+  `NO_COLOR` is respected
 
 claptap is younger than [ttyper](https://github.com/max-niederman/ttyper) or
 [smassh](https://github.com/kraanzu/smassh); it focuses on a dense, btop-like look and on stats.
-The [roadmap](docs/TODO.md) has what comes next: stats dashboard, code mode, themes, a settings screen.
+The [roadmap](docs/TODO.md) has what comes next: stats dashboard, code mode, a settings screen.
 
 ## Install
 
@@ -59,6 +62,7 @@ claptap --time 60          # 60 s test
 claptap --words 25         # type 25 words
 claptap --lang french_1k   # built-in: english, french (200 words), _1k and _10k variants
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
+claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula
 claptap --hands --layout azerty   # keyboard + hands guide: qwerty (US, default), azerty, qwertz, colemak, dvorak, qwerty-uk
 ```
 
@@ -110,9 +114,29 @@ layout = "azerty"
 hands = true             # show the keyboard guide at startup
 vim_mode = false         # hjkl stop acting as arrows
 words_dir = "~/typing/words"
+theme = "nord"
 ```
 
 A typo or a bad value stops claptap with the line and column of the problem.
+
+### Themes
+
+`terminal` (the default) uses your terminal's own palette. The others paint their own background:
+`gruvbox`, `catppuccin`, `catppuccin-latte` (light), `nord`, `tokyonight`, `dracula`.
+Make your own in the config, starting from any of them:
+
+```toml
+theme = "mine"
+
+[themes.mine]
+base = "gruvbox"
+accent = "#d3869b"
+fingers = ["#d3869b", "#83a598", "#b8bb26", "#fabd2f", "#ebdbb2"]  # pinky, ring, middle, index, thumb
+```
+
+`--print-default-config` lists every color you can set. Exact colors need a truecolor terminal
+(`COLORTERM=truecolor`); otherwise the nearest of the 256 standard colors is used.
+`NO_COLOR` turns colors off.
 
 ### Word lists and history
 

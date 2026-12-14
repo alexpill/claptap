@@ -92,7 +92,7 @@ The short list, in suggested order. Each item lives in its phase below with the 
 - [ ] More normal-mode shortcuts (proposed): `L` next layout, `t`/`w`/`s` jump to mode, `r` restart
 - [ ] Alternative keyboard styles (mockups discussed): finger columns (split, one column per finger),
       btop keycaps (box per key, ~11 lines), compact (3 letter rows, no border) — `keyboard_style` in config
-- [ ] Respect terminal themes: finger colors come from the theme (phase 6), 16-color fallback
+- [x] Respect terminal themes: finger colors come from the theme (phase 6)
 - [ ] Per-finger stats: errors and speed by finger/key, heatmap on the keyboard in results
 - [ ] Show the keyboard in stratagem mode with arrows/hjkl highlighted
 
@@ -198,11 +198,16 @@ Graph math (ticks, smoothing, scaling) goes in a pure module (`src/graph.rs`) wi
 
 ## Phase 6 — Themes
 
-- [ ] Theme struct replacing the constants in `ui.rs`
-- [ ] A few built-in themes: `terminal` (default: 16 ANSI colors only, so it follows the terminal's
+- [x] Theme struct replacing the constants in `ui.rs` (`src/theme.rs`, `--theme`, `theme` in the config)
+- [x] A few built-in themes: `terminal` (default: 16 ANSI colors only, so it follows the terminal's
       own theme), then gruvbox, catppuccin, nord, tokyonight, dracula (palettes with a free license)
-- [ ] User themes in config; 16-color fallback for basic terminals
-  - Detect with `COLORTERM` (truecolor/24bit) and `NO_COLOR` (respect it: no colors at all).
+  - Plus `catppuccin-latte`, a light one. Finger zones are the vivid colors faded into the background.
+- [x] User themes in config: `[themes.<name>]` with a built-in `base`, colors as `#rrggbb`, 0–255 or names
+- [x] `colors = auto|truecolor|256|none`: `NO_COLOR` turns colors off (reversed video keeps cursors
+      visible), RGB colors fall back to the nearest 256-palette color unless `COLORTERM` is truecolor/24bit
+- [ ] 16-color fallback for basic terminals (Linux console): the `terminal` theme still uses the
+      256 palette for the orange and the finger zones
+- [ ] More built-in themes on request (solarized, rose-pine, everforest, kanagawa...)
 - [x] **(v0.1)** Never rely on color alone for errors: wrong = bold + underlined, extra = struck out, missed = dim + underlined, stratagem error flash = reversed
 
 ## Phase 6b — Settings screen

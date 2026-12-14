@@ -3,6 +3,7 @@ mod config;
 mod history;
 mod keyboard;
 mod stratagem;
+mod theme;
 mod typing;
 mod ui;
 mod words;
@@ -40,6 +41,9 @@ struct Args {
     /// Show the on-screen keyboard and hands (toggle with H in normal mode)
     #[arg(long)]
     hands: bool,
+    /// Color theme: terminal, gruvbox, catppuccin, catppuccin-latte, nord, tokyonight, dracula, or a user theme
+    #[arg(long)]
+    theme: Option<String>,
     /// Print a commented config.toml with the default values, then exit
     #[arg(long)]
     print_default_config: bool,
@@ -91,6 +95,7 @@ fn main() {
     config.lang = args.lang.unwrap_or(config.lang);
     config.layout = args.layout.unwrap_or(config.layout);
     config.hands |= args.hands;
+    config.theme = args.theme.unwrap_or(config.theme);
     let mut app = match App::new(&config) {
         Ok(app) => app,
         Err(e) => {

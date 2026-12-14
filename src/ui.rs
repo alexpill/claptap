@@ -10,38 +10,40 @@ use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Parag
 use crate::app::{App, Game, Item, Mode, Screen};
 use crate::keyboard::{self, FINGER_NAMES, Layout as KeyLayout};
 use crate::stratagem::{self, Drill, DrillStats};
+use crate::theme::Theme;
 use crate::typing::{Next, Stats, Test};
 
-const ACCENT: Color = Color::Cyan;
-const DIM: Color = Color::DarkGray;
-const BAD: Color = Color::Red;
-/// Normal mode (option bar focused): orange, far from the cyan accent used while typing.
-const NORMAL: Color = Color::Indexed(208);
 /// Lines of words shown at once while typing.
 const VISIBLE_LINES: usize = 3;
 /// Smallest terminal that fits the results summary and graph; the config bar can ask for more.
 const MIN_WIDTH: u16 = 70;
 const MIN_HEIGHT: u16 = 16;
 
-fn panel(title: &str) -> Block<'_> {
+fn panel(t: &Theme, title: &str) -> Block<'static> {
     Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(DIM))
-        .title(Span::styled(format!(" {title} "), Style::new().fg(ACCENT).bold()))
+        .style(t.base())
+        .border_style(Style::new().fg(t.dim))
+        .title(Span::styled(
+            format!(" {title} "),
+            Style::new().fg(t.accent).bold(),
+        ))
 }
 
 pub fn draw(f: &mut Frame, app: &App, now: Instant) {
+    let t = &app.theme;
+    f.render_widget(Block::new().style(t.base()), f.area());
     let bar_line = config_bar(app);
     let min_width = MIN_WIDTH.max(bar_line.width() as u16);
     let area = f.area();
     if area.width < min_width || area.height < MIN_HEIGHT {
         let text = vec![
-            Line::from("terminal too small".fg(BAD).bold()),
+            Line::from("terminal too small".fg(t.error).bold()),
             Line::from(format!(
                 "{}×{}, needs {min_width}×{MIN_HEIGHT}",
                 area.width, area.height
             )),
-            Line::from("ctrl+c quits".fg(DIM)),
+            Line::from("ctrl+c quits".fg(t.dim)),
         ];
         let y = area.height.saturating_sub(text.len() as u16) / 2;
         let rect = Rect {
@@ -64,9 +66,9 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     if app.mode != Mode::Stratagem {
         mode = format!("{mode} · {}", app.lang);
     }
-    let mut top_block = panel("claptap").title(Line::from(format!(" {mode} ")).right_aligned().fg(DIM));
+    let mut top_block = panel(t, "claptap").title(Line::from(format!(" {mode} ")).right_aligned().fg(t.dim));
     if app.menu.is_some() {
-        top_block = top_block.border_style(Style::new().fg(NORMAL));
+        top_block = top_block.border_style(Style::new().fg(t.normal));
     }
     f.render_widget(Paragraph::new(top_line(app, now)).block(top_block), top);
     f.render_widget(Paragraph::new(bar_line).alignment(Alignment::Center), bar);
@@ -76,14 +78,14 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             i if app.hands && body.height >= KEYBOARD_HEIGHT + VISIBLE_LINES as u16 + 4 => {
                 let [words, keys] =
                     Layout::vertical([Constraint::Fill(1), Constraint::Length(KEYBOARD_HEIGHT)]).areas(body);
-                draw_typing(f, test, words);
-                draw_keyboard(f, &keyboard::LAYOUTS[i], test.next_key(), keys);
+                draw_typing(f, t, test, words);
+                draw_keyboard(f, t, &keyboard::LAYOUTS[i], test.next_key(), keys);
             }
-            _ => draw_typing(f, test, body),
+            _ => draw_typing(f, t, test, body),
         },
-        (Screen::Playing, Game::Stratagem(drill)) => draw_stratagem(f, drill, body, now),
-        (Screen::Results(stats), _) => draw_results(f, stats, body),
-        (Screen::StratagemResults(stats), _) => draw_stratagem_results(f, stats, body),
+        (Screen::Playing, Game::Stratagem(drill)) => draw_stratagem(f, t, drill, body, now),
+        (Screen::Results(stats), _) => draw_results(f, t, stats, body),
+        (Screen::StratagemResults(stats), _) => draw_stratagem_results(f, t, stats, body),
     }
 
     let keys: &[(&str, &str)] = if app.menu.is_some() {
@@ -114,24 +116,21 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
         }
     };
     let line = match &app.error {
-        Some(e) => Line::from(e.clone().fg(BAD)),
+        Some(e) => Line::from(e.clone().fg(t.error)),
         None => Line::from_iter(
             keys.iter()
-                .flat_map(|(k, a)| [k.fg(ACCENT), format!(" {a}  ").fg(DIM)]),
+                .flat_map(|(k, a)| [k.fg(t.accent), format!(" {a}  ").fg(t.dim)]),
         ),
     };
     f.render_widget(Paragraph::new(line).alignment(Alignment::Center), help);
     // Vim-style mode badge, bottom left.
     let (badge, color) = if app.menu.is_some() {
-        (" NORMAL ", NORMAL)
+        (" NORMAL ", t.normal)
     } else {
-        (" INSERT ", ACCENT)
+        (" INSERT ", t.accent)
     };
     f.render_widget(
-        Paragraph::new(Span::styled(
-            badge,
-            Style::new().bg(color).fg(Color::Black).bold(),
-        )),
+        Paragraph::new(Span::styled(badge, t.on(color).bold())),
         Rect {
             width: badge.len() as u16,
             ..help
@@ -139,7 +138,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     );
 
     if app.help {
-        draw_help(f, f.area(), app.vim_mode);
+        draw_help(f, t, f.area(), app.vim_mode);
     }
 }
 
@@ -166,37 +165,38 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-fn draw_help(f: &mut Frame, area: Rect, vim: bool) {
+fn draw_help(f: &mut Frame, t: &Theme, area: Rect, vim: bool) {
     let mut lines = Vec::new();
     for (section, keys) in HELP {
         if !lines.is_empty() {
             lines.push(Line::default());
         }
-        lines.push(Line::from(section.fg(ACCENT).bold()));
+        lines.push(Line::from(section.fg(t.accent).bold()));
         for (key, action) in keys.iter() {
             let key = match key.split_once(" / ") {
                 Some((arrows, "hl" | "hjkl")) if !vim => arrows,
                 _ => key,
             };
-            lines.push(Line::from(vec![format!("  {key:<15}").bold(), action.fg(DIM)]));
+            lines.push(Line::from(vec![format!("  {key:<15}").bold(), action.fg(t.dim)]));
         }
     }
     lines.push(Line::default());
-    lines.push(Line::from("any key to close".fg(DIM)).centered());
+    lines.push(Line::from("any key to close".fg(t.dim)).centered());
     let height = lines.len() as u16 + 2;
     let rect = centered(area, 56.min(area.width), height.min(area.height));
     f.render_widget(ratatui::widgets::Clear, rect);
-    let block = panel("help").padding(ratatui::widgets::Padding::horizontal(1));
+    let block = panel(t, "help").padding(ratatui::widgets::Padding::horizontal(1));
     f.render_widget(Paragraph::new(lines).block(block), rect);
 }
 
 /// Monkeytype-style option bar: dim until focused with esc, current choices highlighted.
 fn config_bar(app: &App) -> Line<'static> {
+    let t = &app.theme;
     let items = app.menu_items();
     let mut spans = Vec::new();
     for (i, item) in items.iter().enumerate() {
         if i > 0 && std::mem::discriminant(item) != std::mem::discriminant(&items[i - 1]) {
-            spans.push(" │ ".fg(DIM));
+            spans.push(" │ ".fg(t.dim));
         } else if i > 0 {
             spans.push(" ".into());
         }
@@ -207,12 +207,12 @@ fn config_bar(app: &App) -> Line<'static> {
             Item::Keyboard => format!("⌨ {}", keyboard::LAYOUTS[app.layout].name),
         };
         let mut style = match (app.is_selected(item), app.menu.is_some()) {
-            (true, _) => Style::new().fg(ACCENT).bold(),
+            (true, _) => Style::new().fg(t.accent).bold(),
             (false, true) => Style::new(),
-            (false, false) => Style::new().fg(DIM),
+            (false, false) => Style::new().fg(t.dim),
         };
         if app.menu == Some(i) {
-            style = style.bg(NORMAL).fg(Color::Black);
+            style = style.patch(t.on(t.normal));
         }
         spans.push(Span::styled(label, style));
     }
@@ -220,7 +220,8 @@ fn config_bar(app: &App) -> Line<'static> {
 }
 
 fn top_line(app: &App, now: Instant) -> Line<'static> {
-    let stat = |label: &'static str, value: String| [format!(" {label} ").fg(DIM), value.bold()];
+    let t = &app.theme;
+    let stat = |label: &'static str, value: String| [format!(" {label} ").fg(t.dim), value.bold()];
     let left = |elapsed: f64| format!("{:.0}s", (app.length as f64 - elapsed).max(0.0).ceil());
     let stats = match &app.game {
         Game::Typing(t) => [
@@ -246,7 +247,7 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
     Line::from(stats)
 }
 
-fn draw_typing(f: &mut Frame, test: &Test, area: Rect) {
+fn draw_typing(f: &mut Frame, t: &Theme, test: &Test, area: Rect) {
     let width = area.width.saturating_sub(4).min(80);
     let height = VISIBLE_LINES as u16 + 2;
     let [_, mid, _] = Layout::vertical([
@@ -263,8 +264,8 @@ fn draw_typing(f: &mut Frame, test: &Test, area: Rect) {
     .areas(mid);
 
     let title = if test.started() { "typing" } else { "start typing" };
-    let block = panel(title).padding(ratatui::widgets::Padding::horizontal(1));
-    let (lines, cursor_line) = word_lines(test, width as usize);
+    let block = panel(t, title).padding(ratatui::widgets::Padding::horizontal(1));
+    let (lines, cursor_line) = word_lines(t, test, width as usize);
     let first = cursor_line
         .saturating_sub(1)
         .min(lines.len().saturating_sub(VISIBLE_LINES));
@@ -273,7 +274,7 @@ fn draw_typing(f: &mut Frame, test: &Test, area: Rect) {
 }
 
 /// Wraps the words into lines of at most `width` columns; returns the lines and the cursor's line.
-fn word_lines(test: &Test, width: usize) -> (Vec<Line<'static>>, usize) {
+fn word_lines(t: &Theme, test: &Test, width: usize) -> (Vec<Line<'static>>, usize) {
     let current = test.typed.len() - 1;
     let mut lines = vec![Line::default()];
     let mut col = 0;
@@ -293,13 +294,13 @@ fn word_lines(test: &Test, width: usize) -> (Vec<Line<'static>>, usize) {
         let line = lines.last_mut().unwrap();
         for j in 0..len {
             let (ch, mut style) = match (target.get(j), typed.get(j)) {
-                (Some(t), Some(c)) if t == c => (*t, Style::new().fg(Color::Reset)),
+                (Some(want), Some(c)) if want == c => (*want, Style::new().fg(t.text)),
                 // Never color alone: wrong is bold + underlined, extra is struck out, missed is dim + underlined.
-                (Some(t), Some(_)) => (*t, Style::new().fg(BAD).bold().underlined()),
+                (Some(want), Some(_)) => (*want, Style::new().fg(t.error).bold().underlined()),
                 // Extra characters typed past the end of the word.
-                (None, Some(c)) => (*c, Style::new().fg(BAD).crossed_out()),
-                (Some(t), None) if i < current => (*t, Style::new().fg(DIM).underlined()),
-                (Some(t), None) => (*t, Style::new().fg(DIM)),
+                (None, Some(c)) => (*c, Style::new().fg(t.error).crossed_out()),
+                (Some(want), None) if i < current => (*want, Style::new().fg(t.dim).underlined()),
+                (Some(want), None) => (*want, Style::new().fg(t.dim)),
                 (None, None) => unreachable!(),
             };
             if i == current && j == typed.len() {
@@ -334,7 +335,7 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     rect
 }
 
-fn draw_stratagem(f: &mut Frame, drill: &Drill, area: Rect, now: Instant) {
+fn draw_stratagem(f: &mut Frame, t: &Theme, drill: &Drill, area: Rect, now: Instant) {
     let rect = centered(area, area.width.saturating_sub(4).min(64), 9);
     let current = drill.current();
     let flash = drill.last_error.is_some_and(|t| now - t < stratagem::FLASH);
@@ -345,10 +346,10 @@ fn draw_stratagem(f: &mut Frame, drill: &Drill, area: Rect, now: Instant) {
         .flat_map(|(i, d)| {
             let style = match (flash, i < drill.progress) {
                 // Reversed so the flash reads without color, unlike the bold done arrows.
-                (true, _) => Style::new().fg(BAD).bold().reversed(),
-                (false, true) => Style::new().fg(ACCENT).bold(),
+                (true, _) => Style::new().fg(t.error).bold().reversed(),
+                (false, true) => Style::new().fg(t.accent).bold(),
                 // Done arrows are bold + colored, pending ones dim: readable without color too.
-                (false, false) => Style::new().fg(DIM),
+                (false, false) => Style::new().fg(t.dim),
             };
             [Span::styled(d.arrow(), style), "   ".into()]
         })
@@ -363,7 +364,7 @@ fn draw_stratagem(f: &mut Frame, drill: &Drill, area: Rect, now: Instant) {
         Line::default(),
         Line::from(arrows),
         Line::default(),
-        Line::from(format!("next: {}", next.join(" · ")).fg(DIM)),
+        Line::from(format!("next: {}", next.join(" · ")).fg(t.dim)),
     ];
     let title = if drill.started() {
         "stratagem"
@@ -373,7 +374,7 @@ fn draw_stratagem(f: &mut Frame, drill: &Drill, area: Rect, now: Instant) {
     f.render_widget(
         Paragraph::new(text)
             .alignment(Alignment::Center)
-            .block(panel(title)),
+            .block(panel(t, title)),
         rect,
     );
 }
@@ -389,29 +390,26 @@ const ROW_SUFFIX: [&str; 4] = [" ⌫", "", "", "  ⇧"];
 const SPACE_AT: usize = 17;
 const SPACE_WIDTH: usize = 19;
 
-/// (vivid, dim) colors per finger kind: pinky, ring, middle, index, thumb. Same on both hands.
-const FINGER_COLORS: [(u8, u8); 5] = [(170, 53), (75, 24), (114, 22), (221, 58), (250, 238)];
 const FINGER_KIND: [usize; 9] = [0, 1, 2, 3, 3, 2, 1, 0, 4];
 const FINGER_SHORT: [&str; 5] = ["pinky", "ring", "middle", "index", "thumb"];
 
-fn finger_color(finger: u8, vivid: bool) -> Color {
-    let (v, d) = FINGER_COLORS[FINGER_KIND[finger as usize]];
-    Color::Indexed(if vivid { v } else { d })
+fn finger_color(t: &Theme, finger: u8, vivid: bool) -> Color {
+    // Same colors on both hands, from the theme's (vivid, dim) pair per finger kind.
+    let (v, d) = t.fingers[FINGER_KIND[finger as usize]];
+    if vivid { v } else { d }
 }
 
 /// Key cell: dim background of its finger's color, vivid when that finger is up next,
 /// white for the key itself (bold too, so it never relies on color alone).
-fn key_style(finger: u8, active: &[u8], target: bool) -> Style {
+fn key_style(t: &Theme, finger: u8, active: &[u8], target: bool) -> Style {
     match (target, active.contains(&finger)) {
-        (true, _) => Style::new().bg(Color::Indexed(231)).fg(Color::Indexed(16)).bold(),
-        (false, true) => Style::new().bg(finger_color(finger, true)).fg(Color::Indexed(16)),
-        (false, false) => Style::new()
-            .bg(finger_color(finger, false))
-            .fg(Color::Indexed(252)),
+        (true, _) => t.on(t.target).bold(),
+        (false, true) => Style::new().bg(finger_color(t, finger, true)).fg(t.on_color),
+        (false, false) => Style::new().bg(finger_color(t, finger, false)).fg(t.key),
     }
 }
 
-fn draw_keyboard(f: &mut Frame, layout: &KeyLayout, next: Option<Next>, area: Rect) {
+fn draw_keyboard(f: &mut Frame, t: &Theme, layout: &KeyLayout, next: Option<Next>, area: Rect) {
     let hint = next.map(|n| layout.hint(n));
     let active: &[u8] = hint.as_ref().map_or(&[], |h| &h.fingers);
     let target = hint.as_ref().and_then(|h| h.key.as_ref());
@@ -420,9 +418,9 @@ fn draw_keyboard(f: &mut Frame, layout: &KeyLayout, next: Option<Next>, area: Re
     let mut lines = Vec::new();
     for (row, keys) in layout.rows.iter().enumerate() {
         let prefix_style = if row == 3 && shift_on && active.contains(&0) {
-            Style::new().fg(finger_color(0, true)).bold()
+            Style::new().fg(finger_color(t, 0, true)).bold()
         } else {
-            DIM.into()
+            t.dim.into()
         };
         let mut spans = vec![Span::styled(
             format!(
@@ -438,7 +436,7 @@ fn draw_keyboard(f: &mut Frame, layout: &KeyLayout, next: Option<Next>, area: Re
         )];
         for (col, k) in keys.chars().enumerate() {
             let is_target = target.is_some_and(|t| (t.row, t.col) == (row, col));
-            let mut style = key_style(layout.finger(row, col), active, is_target);
+            let mut style = key_style(t, layout.finger(row, col), active, is_target);
             // The bumps on F and J (home row index keys).
             if row == 2 && (col == 3 || col == 6) {
                 style = style.underlined();
@@ -447,14 +445,14 @@ fn draw_keyboard(f: &mut Frame, layout: &KeyLayout, next: Option<Next>, area: Re
             spans.push(" ".into());
         }
         let suffix_style = match (row, next) {
-            (0, Some(Next::Backspace)) => Style::new().fg(BAD).bold(),
-            (3, _) if shift_on && active.contains(&7) => Style::new().fg(finger_color(7, true)).bold(),
-            _ => DIM.into(),
+            (0, Some(Next::Backspace)) => Style::new().fg(t.error).bold(),
+            (3, _) if shift_on && active.contains(&7) => Style::new().fg(finger_color(t, 7, true)).bold(),
+            _ => t.dim.into(),
         };
         spans.push(Span::styled(ROW_SUFFIX[row], suffix_style));
         lines.push(Line::from(spans));
     }
-    let space = key_style(keyboard::THUMB, active, false);
+    let space = key_style(t, keyboard::THUMB, active, false);
     lines.push(Line::from(vec![
         " ".repeat(SPACE_AT).into(),
         Span::styled(format!("{:^SPACE_WIDTH$}", "space"), space),
@@ -462,25 +460,25 @@ fn draw_keyboard(f: &mut Frame, layout: &KeyLayout, next: Option<Next>, area: Re
     lines.push(Line::default());
 
     let text = match (next, target) {
-        (Some(Next::Backspace), _) => vec!["⌫ backspace".fg(BAD).bold(), "  ·  right pinky".fg(DIM)],
-        (Some(Next::Char(' ')), _) => vec!["space".bold(), "  ·  thumb".fg(DIM)],
+        (Some(Next::Backspace), _) => vec!["⌫ backspace".fg(t.error).bold(), "  ·  right pinky".fg(t.dim)],
+        (Some(Next::Char(' ')), _) => vec!["space".bold(), "  ·  thumb".fg(t.dim)],
         (Some(Next::Char(c)), Some(k)) => {
             let mut v = vec![
                 c.to_string().bold(),
-                format!("  ·  {}", FINGER_NAMES[k.finger as usize]).fg(DIM),
+                format!("  ·  {}", FINGER_NAMES[k.finger as usize]).fg(t.dim),
             ];
             if k.shift {
-                v.push(format!(" + {} on ⇧", FINGER_NAMES[active[1] as usize]).fg(DIM));
+                v.push(format!(" + {} on ⇧", FINGER_NAMES[active[1] as usize]).fg(t.dim));
             }
             v
         }
-        (Some(Next::Char(c)), None) => vec![format!("{c} is not on {}", layout.name).fg(DIM)],
+        (Some(Next::Char(c)), None) => vec![format!("{c} is not on {}", layout.name).fg(t.dim)],
         (None, _) => vec![],
     };
     lines.push(Line::from(text).centered());
 
     let board_width = lines.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
-    let hands = hands(active);
+    let hands = hands(t, active);
     let hands_width = hands.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
     let gap = 4;
     let with_hands = area.width >= board_width + gap + hands_width + 4;
@@ -490,7 +488,7 @@ fn draw_keyboard(f: &mut Frame, layout: &KeyLayout, next: Option<Next>, area: Re
         board_width
     };
     let rect = centered(area, (width + 4).min(area.width), KEYBOARD_HEIGHT);
-    let block = panel(layout.name).padding(ratatui::widgets::Padding::horizontal(1));
+    let block = panel(t, layout.name).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     let [board, _, right] = Layout::horizontal([
@@ -506,7 +504,7 @@ fn draw_keyboard(f: &mut Frame, layout: &KeyLayout, next: Option<Next>, area: Re
 }
 
 /// Two hands drawn with box characters, fingers colored like their keys; the active ones filled.
-fn hands(active: &[u8]) -> Vec<Line<'static>> {
+fn hands(t: &Theme, active: &[u8]) -> Vec<Line<'static>> {
     // Fingers left to right on screen: left pinky..index, then right index..pinky.
     const HEIGHTS: [usize; 8] = [2, 3, 4, 3, 3, 4, 3, 2];
     const GAP: &str = "      ";
@@ -530,7 +528,7 @@ fn hands(active: &[u8]) -> Vec<Line<'static>> {
                 }
             }
         };
-        Span::styled(glyph, Style::new().fg(finger_color(finger, true)))
+        Span::styled(glyph, Style::new().fg(finger_color(t, finger, true)))
     };
     let mut lines = Vec::new();
     for row in 0..4 {
@@ -547,15 +545,15 @@ fn hands(active: &[u8]) -> Vec<Line<'static>> {
         lines.push(Line::from(spans));
     }
     let thumb = if active.contains(&keyboard::THUMB) {
-        Style::new().fg(finger_color(keyboard::THUMB, true)).bold()
+        Style::new().fg(finger_color(t, keyboard::THUMB, true)).bold()
     } else {
-        DIM.into()
+        t.dim.into()
     };
-    lines.push(Line::from("╰─┴─┴─┴─╮      ╭─┴─┴─┴─╯".fg(DIM)));
+    lines.push(Line::from("╰─┴─┴─┴─╮      ╭─┴─┴─┴─╯".fg(t.dim)));
     lines.push(Line::from(vec![
-        "        ╰─ ".fg(DIM),
+        "        ╰─ ".fg(t.dim),
         Span::styled("▂▂", thumb),
-        " ─╯".fg(DIM),
+        " ─╯".fg(t.dim),
     ]));
     let label = match active.first() {
         Some(&f) if f == keyboard::THUMB => "thumb".to_string(),
@@ -566,44 +564,44 @@ fn hands(active: &[u8]) -> Vec<Line<'static>> {
         ),
         None => String::new(),
     };
-    lines.push(Line::from(format!("{label:^23}").fg(DIM)));
+    lines.push(Line::from(format!("{label:^23}").fg(t.dim)));
     lines
 }
 
 /// A boxed row of label/value columns.
-fn summary(f: &mut Frame, items: &[(&str, String)], area: Rect) {
-    let block = panel("result");
+fn summary(f: &mut Frame, t: &Theme, items: &[(&str, String)], area: Rect) {
+    let block = panel(t, "result");
     let cols = Layout::horizontal(items.iter().map(|_| Constraint::Fill(1))).split(block.inner(area));
     f.render_widget(block, area);
     for ((label, value), col) in items.iter().zip(cols.iter()) {
         let text = vec![
-            Line::from(label.fg(DIM)),
-            Line::from(value.clone().fg(ACCENT).bold()),
+            Line::from(label.fg(t.dim)),
+            Line::from(value.clone().fg(t.accent).bold()),
         ];
         f.render_widget(Paragraph::new(text).alignment(Alignment::Center), *col);
     }
 }
 
 /// Line chart from x = 1 to `max_x`, y from 0 to a round value above every point.
-fn chart<'a>(title: &'a str, datasets: Vec<Dataset<'a>>, max_x: f64, max_y: f64) -> Chart<'a> {
+fn chart<'a>(t: &Theme, title: &'a str, datasets: Vec<Dataset<'a>>, max_x: f64, max_y: f64) -> Chart<'a> {
     let max_x = max_x.max(2.0);
     let step = if max_y > 10.0 { 10.0 } else { 1.0 };
     let max_y = (max_y / step).ceil().max(1.0) * step;
     let precision = if max_y < 10.0 { 1 } else { 0 };
-    let label = |v: f64| Span::from(format!("{v:.precision$}")).fg(DIM);
+    let label = |v: f64| Span::from(format!("{v:.precision$}")).fg(t.dim);
     Chart::new(datasets)
-        .block(panel(title))
+        .block(panel(t, title))
         .x_axis(
             Axis::default()
                 .bounds([1.0, max_x])
-                .labels(["1".to_string().fg(DIM), format!("{max_x:.0}").fg(DIM)])
-                .fg(DIM),
+                .labels(["1".to_string().fg(t.dim), format!("{max_x:.0}").fg(t.dim)])
+                .fg(t.dim),
         )
         .y_axis(
             Axis::default()
                 .bounds([0.0, max_y])
                 .labels([label(0.0), label(max_y / 2.0), label(max_y)])
-                .fg(DIM),
+                .fg(t.dim),
         )
         .legend_position(Some(ratatui::widgets::LegendPosition::TopLeft))
         .hidden_legend_constraints((Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)))
@@ -618,10 +616,11 @@ fn line<'a>(name: &'a str, color: Color, data: &'a [(f64, f64)]) -> Dataset<'a> 
         .data(data)
 }
 
-fn draw_results(f: &mut Frame, stats: &Stats, area: Rect) {
+fn draw_results(f: &mut Frame, t: &Theme, stats: &Stats, area: Rect) {
     let [top, bottom] = Layout::vertical([Constraint::Length(4), Constraint::Fill(1)]).areas(area);
     summary(
         f,
+        t,
         &[
             ("wpm", format!("{:.0}", stats.wpm)),
             ("raw", format!("{:.0}", stats.raw)),
@@ -646,25 +645,26 @@ fn draw_results(f: &mut Frame, stats: &Stats, area: Rect) {
         .collect();
     let max_y = raw.iter().chain(&wpm).map(|p| p.1).fold(0.0, f64::max);
     let datasets = vec![
-        line("raw", DIM, &raw),
-        line("wpm", ACCENT, &wpm),
+        line("raw", t.dim, &raw),
+        line("wpm", t.accent, &wpm),
         Dataset::default()
             .name("errors")
             .marker(Marker::Dot)
             .graph_type(GraphType::Scatter)
-            .fg(BAD)
+            .fg(t.error)
             .data(&errors),
     ];
     f.render_widget(
-        chart("wpm / second", datasets, stats.samples.len() as f64, max_y),
+        chart(t, "wpm / second", datasets, stats.samples.len() as f64, max_y),
         bottom,
     );
 }
 
-fn draw_stratagem_results(f: &mut Frame, stats: &DrillStats, area: Rect) {
+fn draw_stratagem_results(f: &mut Frame, t: &Theme, stats: &DrillStats, area: Rect) {
     let [top, bottom] = Layout::vertical([Constraint::Length(4), Constraint::Fill(1)]).areas(area);
     summary(
         f,
+        t,
         &[
             ("done", stats.completed.to_string()),
             ("per min", format!("{:.1}", stats.per_minute)),
@@ -682,9 +682,9 @@ fn draw_stratagem_results(f: &mut Frame, stats: &DrillStats, area: Rect) {
         .map(|(i, t)| ((i + 1) as f64, *t))
         .collect();
     let max_y = times.iter().map(|p| p.1).fold(0.0, f64::max);
-    let datasets = vec![line("seconds", ACCENT, &times)];
+    let datasets = vec![line("seconds", t.accent, &times)];
     f.render_widget(
-        chart("seconds / stratagem", datasets, times.len() as f64, max_y),
+        chart(t, "seconds / stratagem", datasets, times.len() as f64, max_y),
         bottom,
     );
 }

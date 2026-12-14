@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
 use crate::app::Mode;
 use crate::keyboard::{LAYOUTS, Layout};
+use crate::theme::{Colors, Theme, ThemeSpec};
 
 /// `<config>/config.toml`. Every key is optional; command-line flags override them.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -21,6 +23,11 @@ pub struct Config {
     pub vim_mode: bool,
     /// Folder of user word lists; `<config>/words` when unset. A leading `~` is the home dir.
     pub words_dir: Option<PathBuf>,
+    /// A built-in theme or one of `themes`.
+    pub theme: String,
+    pub colors: Colors,
+    /// User themes, `[themes.<name>]` tables.
+    pub themes: BTreeMap<String, ThemeSpec>,
 }
 
 impl Default for Config {
@@ -34,12 +41,15 @@ impl Default for Config {
             hands: false,
             vim_mode: true,
             words_dir: None,
+            theme: "terminal".into(),
+            colors: Colors::Auto,
+            themes: BTreeMap::new(),
         }
     }
 }
 
 /// Printed by `--print-default-config`. A test checks it parses to `Config::default()`.
-pub const DEFAULT: &str = r#"# claptap configuration, in config.toml in claptap's config directory
+pub const DEFAULT: &str = r##"# claptap configuration, in config.toml in claptap's config directory
 # (~/.config/claptap on Linux). Every key is optional; command-line flags override them.
 
 # Mode at startup: "time", "words" or "stratagem"
@@ -58,7 +68,28 @@ hands = false
 vim_mode = true
 # Folder of your own word lists (<name>.txt); default: words/ next to this file
 # words_dir = "~/typing/words"
-"#;
+# Colors: terminal (follows your terminal's palette), gruvbox, catppuccin, catppuccin-latte,
+# nord, tokyonight, dracula, or one of your themes below
+theme = "terminal"
+# "auto" (NO_COLOR turns colors off, COLORTERM=truecolor keeps exact colors, else 256 colors),
+# "truecolor", "256" or "none"
+colors = "auto"
+
+# Your own theme: set theme = "mine". Colors are #rrggbb, 0-255 or names (red, light-blue...);
+# the ones you leave out come from `base` (a built-in theme, default terminal).
+# [themes.mine]
+# base = "nord"
+# background = "#1c1c1c"   # "reset" keeps the terminal's background
+# text = "#d0d0d0"
+# accent = "#5fd7ff"       # titles, choices, wpm line
+# dim = "#6c6c6c"          # borders, labels, words still to type
+# error = "#ff5f5f"
+# normal = "#ff8700"       # normal mode
+# on_color = "#1c1c1c"     # text on accent, normal and finger colors
+# key = "#d0d0d0"          # key labels on the keyboard
+# target = "#ffffff"       # the next key
+# fingers = ["#d787d7", "#5fafff", "#87d787", "#ffd75f", "#bcbcbc"]  # pinky, ring, middle, index, thumb
+"##;
 
 impl Config {
     /// Parses and validates a config file's text.
@@ -81,7 +112,17 @@ impl Config {
         if self.time == 0 || self.words == 0 {
             return Err("time and words must be at least 1".into());
         }
+        Theme::resolve(&self.theme, &self.themes)?;
         Ok(())
+    }
+
+    /// The chosen theme, adapted to the terminal (`NO_COLOR`, `COLORTERM`).
+    pub fn theme(&self) -> Result<Theme, String> {
+        let env = |k| std::env::var(k).ok();
+        let colors = self
+            .colors
+            .detect(env("NO_COLOR").as_deref(), env("COLORTERM").as_deref());
+        Ok(Theme::resolve(&self.theme, &self.themes)?.for_colors(colors))
     }
 
     /// Where user word lists are read from.
@@ -148,6 +189,23 @@ mod tests {
         assert!(Config::parse("words = 0").is_err());
         assert!(Config::parse("time = -5").is_err());
         assert!(Config::parse("not toml at all").is_err());
+    }
+
+    #[test]
+    fn user_themes_from_toml() {
+        let c = Config::parse(
+            "theme = \"mine\"\ncolors = \"256\"\n[themes.mine]\nbase = \"gruvbox\"\naccent = \"red\"",
+        )
+        .unwrap();
+        assert_eq!(c.colors, Colors::Indexed);
+        let t = Theme::resolve(&c.theme, &c.themes).unwrap();
+        assert_eq!(t.accent, ratatui::style::Color::Red);
+        let typo = Config::parse("[themes.mine]\naccnet = \"red\"").unwrap_err();
+        assert!(typo.contains("unknown field `accnet`"), "{typo}");
+        let bad = Config::parse("theme = \"mine\"\n[themes.mine]\ntext = \"nope\"").unwrap_err();
+        assert!(bad.contains("theme 'mine': text"), "{bad}");
+        assert!(Config::parse("theme = \"solarized\"").is_err());
+        assert!(Config::parse("colors = \"16\"").is_err());
     }
 
     #[test]

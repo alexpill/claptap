@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::history::{self, Record};
 use crate::keyboard::{LAYOUTS, Layout};
 use crate::stratagem::{Dir, Drill, DrillStats};
+use crate::theme::Theme;
 use crate::typing::{Limit, Stats, Test};
 use crate::words;
 
@@ -95,6 +96,7 @@ pub struct App {
     pub help: bool,
     /// `hjkl` as arrows (stratagem codes, config bar).
     pub vim_mode: bool,
+    pub theme: Theme,
     /// Lengths used when switching to a mode, from the config.
     default_time: u64,
     default_words: u64,
@@ -124,6 +126,7 @@ impl App {
             hands: config.hands,
             help: false,
             vim_mode: config.vim_mode,
+            theme: config.theme()?,
             default_time: config.time,
             default_words: config.words,
             langs: words::available(words_dir.as_deref()),
