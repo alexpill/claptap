@@ -58,7 +58,8 @@ The short list, in suggested order. Each item lives in its phase below with the 
     `, . ! ? ; :` and quotes/brackets at word ends with fixed probabilities, replace ~10% of
     words with numbers. Seeded `rand` in tests so output is deterministic.
   - French typography (space before `; : ! ?`) as a per-language rule, not a global one.
-- [ ] Quote mode (built-in quotes file per language, quote length filter)
+- [ ] Quote mode (built-in quotes file per language, quote length filter): real sentences with
+      capitals and punctuation instead of random words
   - `quotes/<lang>.txt`, one quote per paragraph, **public-domain sources only** (old books,
     speeches), with the source on each entry. Length filter: short / medium / long / all.
 - [ ] Zen mode (free typing, no target, ends on Esc)
@@ -115,6 +116,24 @@ Type real code: symbols, indentation and newlines. A strong selling point for a 
   - Unit tests: newline handling, auto-indent skip, backspace across a line break.
 - [ ] Step 3: user snippets in `~/.config/claptap/snippets/<lang>/`, and `--code-file <path>` to type
       a random chunk of any local file
+
+## Phase 2d — Text and book mode
+
+Type any text, up to a whole EPUB, over several sessions: learn to type well while reading a book.
+Builds on zen mode (no timer) and on punctuation support (phase 2).
+
+- [ ] `--text <file.txt>`: type a plain text file from the start, paragraph by paragraph
+- [ ] Text normalization (pure, unit-tested): curly quotes → straight, `…` → `...`, dashes,
+      non-breaking spaces, ligatures; option to keep accents and typographic characters as they are
+- [ ] Resume: position saved per book (`books.json` in the data dir, keyed by file hash), `claptap --text`
+      on the same file starts where you stopped; a session ends on Esc, not on a timer
+- [ ] EPUB input (`--text book.epub`): read the spine in order, strip XHTML to text, keep chapter
+      titles; needs a zip crate (`zip` with deflate only) and a small hand-written tag stripper
+- [ ] Stats per chapter: wpm, accuracy, time spent, saved to history with `mode = "book"`,
+      `lang = <book title>` and an optional `chapter` field
+- [ ] Book screen: chapter list with progress (done / current / not started) and per-chapter stats,
+      pick a chapter to jump to
+- [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
 
 ## Phase 3 — History and stats dashboard
 
