@@ -20,7 +20,10 @@ jobs:
           components: clippy, rustfmt
       - run: cargo fmt --check
         if: matrix.os == 'ubuntu-latest'
-      - run: cargo clippy --all-targets -- -D warnings
+      # Warnings show up in the log but don't fail: stable gets new lints before nixpkgs does,
+      # so a lint the local (Nix) clippy doesn't know yet shouldn't turn CI red.
+      # Locally, `cargo clippy --all-targets -- -D warnings` stays the bar (AGENTS.md).
+      - run: cargo clippy --all-targets
       - run: cargo test
 
   nix:
