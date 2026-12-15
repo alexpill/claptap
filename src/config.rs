@@ -96,7 +96,7 @@ words = 25
 # Word list: built-in (english, french, german, spanish, italian, portuguese, with _1k and
 # _10k variants) or <name>.txt in words_dir
 lang = "english"
-# Punctuation and capitals mixed into the words (French puts a space before ; : ! ?)
+# Punctuation and capitals mixed into the words (French puts a space before ; : ! ?, Spanish opens with ¿ ¡)
 punctuation = false
 # Numbers mixed into the words
 numbers = false

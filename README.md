@@ -21,7 +21,7 @@ history of every run.
 - **Word lists**: English, French, German, Spanish, Italian and Portuguese (200, 1k and 10k
   most common words), or your own lists
 - **Punctuation and numbers**: capitals, marks, quotes and numbers mixed into the words, with
-  French spacing before `; : ! ?`
+  French spacing before `; : ! ?` and Spanish `¿ ¡`
 - **On-screen keyboard guide**: the next key, which finger to use and two drawn hands, for
   qwerty, azerty, qwertz, colemak, dvorak and qwerty-uk
 - **Stratagem drill**: Helldivers-inspired arrow codes against the clock, with arrows or `hjkl`

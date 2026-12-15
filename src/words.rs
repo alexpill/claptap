@@ -89,6 +89,26 @@ fn spaced_marks(lang: &str) -> bool {
     lang.starts_with("french")
 }
 
+/// Spanish opens questions and exclamations with `¿` / `¡`.
+// shortcut: decided by the list name, like `spaced_marks`.
+fn opening_marks(lang: &str) -> bool {
+    lang.starts_with("spanish")
+}
+
+/// The opening mark Spanish puts before a clause that ends with `mark`.
+fn opening_mark(mark: &str) -> Option<char> {
+    match mark {
+        "?" => Some('¿'),
+        "!" => Some('¡'),
+        _ => None,
+    }
+}
+
+/// Marks that close a clause: a Spanish `¿` / `¡` opens after them ("pero, ¿qué?").
+fn ends_clause(word: &str) -> bool {
+    word.ends_with(['.', '!', '?', ',', ';', ':'])
+}
+
 fn ends_sentence(word: &str) -> bool {
     word.ends_with(['.', '!', '?'])
 }
@@ -103,7 +123,9 @@ fn capitalize(word: &str) -> String {
 /// Adds numbers and punctuation to picked words: a capital after a sentence end, marks after
 /// words, quotes and brackets around them. `prev` is the word just before (time mode adds words
 /// in batches): none, or a sentence end, capitalizes the first one. French marks that take a
-/// space become their own word, so the result can be longer than `words`.
+/// space become their own word, so the result can be longer than `words`. Spanish `?` / `!`
+/// put `¿` / `¡` on the first word of their clause, within this batch (words before it may
+/// already be on screen).
 pub fn decorate(
     words: Vec<String>,
     prev: Option<&str>,
@@ -113,6 +135,8 @@ pub fn decorate(
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(words.len());
     let mut sentence_start = prev.is_none_or(ends_sentence);
+    // Where the current clause starts in `out`, for Spanish opening marks.
+    let mut clause_start = 0;
     for word in words {
         let mut word = if extras.numbers && rng.random_bool(NUMBER_RATE) {
             let digits = rng.random_range(1..=4);
@@ -130,6 +154,12 @@ pub fn decorate(
         let roll: f64 = rng.random();
         let mut spaced = None;
         if let Some((_, mark)) = MARKS.iter().find(|(p, _)| roll < *p) {
+            if let Some(open) = opening_mark(mark).filter(|_| opening_marks(lang)) {
+                match out.get_mut(clause_start) {
+                    Some(first) => first.insert(0, open),
+                    None => word.insert(0, open),
+                }
+            }
             if spaced_marks(lang) && matches!(*mark, ";" | ":" | "!" | "?") {
                 spaced = Some(mark.to_string());
             } else {
@@ -141,6 +171,9 @@ pub fn decorate(
         out.push(word);
         out.extend(spaced);
         sentence_start = out.last().is_some_and(|w| ends_sentence(w));
+        if out.last().is_some_and(|w| ends_clause(w)) {
+            clause_start = out.len();
+        }
     }
     out
 }
@@ -194,7 +227,7 @@ mod tests {
         assert!(out[0].starts_with('W'), "first word is a sentence start");
         for pair in out.windows(2) {
             let starts = ends_sentence(&pair[0]);
-            let first = pair[1].trim_start_matches(['"', '(']);
+            let first = pair[1].trim_start_matches(['"', '(', '¿', '¡']);
             assert_eq!(first.starts_with('W'), starts, "{pair:?}");
         }
         for mark in [".", ",", "?", "!", ";", ":", "\"", "("] {
@@ -222,6 +255,45 @@ mod tests {
             );
         }
         assert!(out.iter().any(|w| w.len() > 1 && w.ends_with(['.', ','])));
+    }
+
+    #[test]
+    fn spanish_opens_questions_and_exclamations() {
+        let out = run(PUNCT, "spanish_1k", None, 2000);
+        assert_eq!(out.len(), 2000);
+        // Each `?` / `!` closes a clause opened by its mark, and opening marks don't nest.
+        let mut open = None;
+        for w in &out {
+            for c in w.chars() {
+                match c {
+                    '¿' | '¡' => {
+                        assert_eq!(open, None, "{w}");
+                        open = Some(c);
+                    }
+                    '?' => assert_eq!(open.take(), Some('¿'), "{w}"),
+                    '!' => assert_eq!(open.take(), Some('¡'), "{w}"),
+                    // A clause ends: a question opened before it would have closed by now.
+                    '.' | ',' | ';' | ':' => assert_eq!(open, None, "{w}"),
+                    _ => {}
+                }
+            }
+        }
+        // Questions longer than a word: the mark goes back to the clause start.
+        assert!(out.iter().any(|w| w.starts_with('¿') && !w.ends_with('?')));
+        // Other languages don't get them.
+        let en = run(PUNCT, "english", None, 2000);
+        assert!(!en.iter().any(|w| w.contains(['¿', '¡'])));
+    }
+
+    #[test]
+    fn spanish_mark_stays_in_its_batch() {
+        // A clause started in the previous batch: the mark goes on this batch's first word.
+        let mut rng = StdRng::seed_from_u64(7);
+        let out = (0..200)
+            .map(|_| decorate(plain(1), Some("mid"), PUNCT, "spanish", &mut rng))
+            .find(|out| out[0].ends_with('?'))
+            .unwrap();
+        assert!(out[0].starts_with('¿'), "{out:?}");
     }
 
     #[test]
