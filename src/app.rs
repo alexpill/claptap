@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -6,6 +7,7 @@ use serde::Deserialize;
 
 use crate::books;
 use crate::config::Config;
+use crate::gutenberg;
 use crate::history::{self, Record};
 use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::palette;
@@ -140,6 +142,8 @@ pub struct App {
     /// Command palette open.
     pub palette: Option<PaletteView>,
     recent: Vec<String>,
+    /// A Gutenberg search or download running in the background.
+    job: Option<mpsc::Receiver<JobDone>>,
     /// Startup values (config file + flags); the settings screen edits and saves them.
     /// Also the lengths used when switching mode, and `vim_mode`.
     pub config: Config,
@@ -177,6 +181,16 @@ pub enum Command {
     Set(Field, String),
     /// Opens the settings screen on a text field.
     Edit(Field),
+    /// Lists the books in `books_dir`.
+    Books,
+    /// Opens the Project Gutenberg search.
+    Gutenberg,
+    /// Types a text file or EPUB.
+    Open(PathBuf),
+    /// Searches Project Gutenberg.
+    Search(String),
+    /// Downloads a Project Gutenberg book, then types it.
+    Download(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,13 +201,46 @@ pub struct PaletteEntry {
     pub command: Command,
 }
 
+/// Which list the palette shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaletteList {
+    Main,
+    /// A settings field's choices ("theme…").
+    Choices(Field),
+    /// The `.epub` and `.txt` files in `books_dir`.
+    Books,
+    Gutenberg(GutenbergSearch),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GutenbergSearch {
+    /// Index into `GUTENBERG_LANGS`.
+    pub lang: usize,
+    /// The query `results` are for.
+    pub searched: Option<String>,
+    pub results: Vec<gutenberg::Hit>,
+}
+
+/// Languages `tab` cycles through in the Gutenberg search; "" is any language.
+pub const GUTENBERG_LANGS: [&str; 7] = ["", "en", "fr", "de", "es", "it", "pt"];
+
 /// Command palette (`:` in normal mode).
 pub struct PaletteView {
     pub query: String,
     /// Index into the matching entries.
     pub cursor: usize,
-    /// The choices of a field ("theme…"), or `None` for the main list.
-    pub list: Option<Field>,
+    pub list: PaletteList,
+    /// Shown under the query: "searching…", "12 books", an error.
+    pub status: Option<String>,
+}
+
+/// A search or download that ran in the background.
+pub enum JobDone {
+    Search {
+        query: String,
+        result: Result<Vec<gutenberg::Hit>, String>,
+    },
+    Download(Result<PathBuf, String>),
 }
 
 /// Recent palette commands kept for the empty query.
@@ -246,6 +293,7 @@ impl App {
             chapters: None,
             palette: None,
             recent: Vec::new(),
+            job: None,
             config: config.clone(),
             config_path: None,
             config_read_only: false,
@@ -414,17 +462,81 @@ impl App {
         self.restart();
     }
 
+    /// The `.epub` and `.txt` files in `books_dir`, by name.
+    fn book_files(&self) -> Vec<PathBuf> {
+        let Some(entries) = self.config.books_dir().and_then(|d| std::fs::read_dir(d).ok()) else {
+            return Vec::new();
+        };
+        let mut files: Vec<PathBuf> = entries
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("epub") || e.eq_ignore_ascii_case("txt"))
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
     /// Every palette entry of the current list, in their natural order.
     pub fn palette_entries(&self) -> Vec<PaletteEntry> {
         let entry = |label: String, hint: String, command| PaletteEntry { label, hint, command };
         let current = |is: bool| if is { "current".to_string() } else { String::new() };
         let c = &self.config;
-        if let Some(field) = self.palette.as_ref().and_then(|p| p.list) {
-            let now = settings::value(c, field);
-            return settings::choices(c, field, &self.langs)
-                .into_iter()
-                .map(|v| entry(v.clone(), current(v == now), Command::Set(field, v)))
-                .collect();
+        let Some(view) = &self.palette else {
+            return Vec::new();
+        };
+        match &view.list {
+            PaletteList::Main => {}
+            PaletteList::Choices(field) => {
+                let now = settings::value(c, *field);
+                return settings::choices(c, *field, &self.langs)
+                    .into_iter()
+                    .map(|v| entry(v.clone(), current(v == now), Command::Set(*field, v)))
+                    .collect();
+            }
+            PaletteList::Books => {
+                return self
+                    .book_files()
+                    .into_iter()
+                    .map(|p| {
+                        let name = p
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let ext = p
+                            .extension()
+                            .map(|s| s.to_string_lossy().to_lowercase())
+                            .unwrap_or_default();
+                        entry(name, ext, Command::Open(p))
+                    })
+                    .collect();
+            }
+            PaletteList::Gutenberg(search) => {
+                let query = view.query.trim();
+                let lang = match GUTENBERG_LANGS[search.lang] {
+                    "" => "any language".to_string(),
+                    l => l.to_string(),
+                };
+                let mut out = Vec::new();
+                if !query.is_empty() && search.searched.as_deref() != Some(query) {
+                    out.push(entry(
+                        format!("search \"{query}\""),
+                        lang,
+                        Command::Search(query.into()),
+                    ));
+                }
+                out.extend(search.results.iter().map(|h| {
+                    let title = gutenberg::bare_title(&h.title);
+                    let label = match h.author.as_str() {
+                        "" => title.to_string(),
+                        a => format!("{title} — {a}"),
+                    };
+                    entry(label, h.id.to_string(), Command::Download(h.id))
+                }));
+                return out;
+            }
         }
         let mut out = Vec::new();
         let modes = Mode::ALL
@@ -452,6 +564,13 @@ impl App {
                 Command::TextStart,
             ));
         }
+        let books = c.books_dir().map(|d| settings::tilde(&d)).unwrap_or_default();
+        out.push(entry("open book…".into(), books, Command::Books));
+        out.push(entry(
+            "search gutenberg…".into(),
+            "free books".into(),
+            Command::Gutenberg,
+        ));
         // Startup mode and lengths are in the settings screen; the palette changes the running ones.
         for f in settings::fields().filter(|f| !matches!(f, Field::Mode | Field::Time | Field::Words)) {
             let value = settings::value(c, f);
@@ -475,22 +594,35 @@ impl App {
         };
         let entries = self.palette_entries();
         let labels: Vec<&str> = entries.iter().map(|e| e.label.as_str()).collect();
-        let order = match (view.query.trim().is_empty(), view.list) {
-            (true, None) => palette::recent_first(&labels, &self.recent),
-            (true, Some(_)) => (0..entries.len()).collect(),
-            (false, _) => palette::filter(&labels, &view.query),
+        let empty = view.query.trim().is_empty();
+        let order = match &view.list {
+            // The query is what gets searched, not a filter.
+            PaletteList::Gutenberg(_) => (0..entries.len()).collect(),
+            PaletteList::Main if empty => palette::recent_first(&labels, &self.recent),
+            _ if empty => (0..entries.len()).collect(),
+            _ => palette::filter(&labels, &view.query),
         };
         order.into_iter().map(|i| entries[i].clone()).collect()
     }
 
-    /// Opens the main list or a field's choices, the cursor on its current value.
-    fn palette_list(&mut self, list: Option<Field>) {
+    /// Opens a palette list; a choice list starts on its current value.
+    fn open_palette(&mut self, list: PaletteList) {
+        let status = match list {
+            PaletteList::Books => Some(match self.config.books_dir() {
+                Some(dir) => format!("books in {} (books_dir)", settings::tilde(&dir)),
+                None => "no books folder: set books_dir".into(),
+            }),
+            PaletteList::Gutenberg(_) => Some("type a title or an author · tab: language".into()),
+            _ => None,
+        };
+        let choices = matches!(list, PaletteList::Choices(_));
         self.palette = Some(PaletteView {
             query: String::new(),
             cursor: 0,
             list,
+            status,
         });
-        if list.is_some()
+        if choices
             && let Some(cursor) = self.palette_matches().iter().position(|e| e.hint == "current")
             && let Some(view) = &mut self.palette
         {
@@ -498,11 +630,78 @@ impl App {
         }
     }
 
+    /// The Gutenberg search, in the language of the current word list when it has one.
+    fn gutenberg_search(&self) -> GutenbergSearch {
+        let code = match self.lang.split('_').next().unwrap_or_default() {
+            "english" => "en",
+            "french" => "fr",
+            "german" => "de",
+            "spanish" => "es",
+            "italian" => "it",
+            "portuguese" => "pt",
+            _ => "",
+        };
+        GutenbergSearch {
+            lang: GUTENBERG_LANGS.iter().position(|l| *l == code).unwrap_or(0),
+            ..GutenbergSearch::default()
+        }
+    }
+
+    fn palette_status(&mut self, status: String) {
+        if let Some(view) = &mut self.palette {
+            view.status = Some(status);
+        }
+    }
+
+    /// Runs `work` on a thread; `tick` hands its result to `job_done`.
+    fn start_job(&mut self, work: impl FnOnce() -> JobDone + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        self.job = Some(rx);
+        #[cfg(not(test))]
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+        // Tests never touch the network: they hand results to `job_done` themselves.
+        #[cfg(test)]
+        drop((tx, work));
+    }
+
+    /// A background search or download finished.
+    pub fn job_done(&mut self, done: JobDone) {
+        match done {
+            JobDone::Search { query, result } => {
+                let Some(view) = &mut self.palette else { return };
+                let PaletteList::Gutenberg(search) = &mut view.list else {
+                    return;
+                };
+                view.status = Some(match result {
+                    Ok(hits) => {
+                        let status = match hits.len() {
+                            0 => "no books found".to_string(),
+                            n => format!("{n} books · enter downloads one into books_dir"),
+                        };
+                        (search.searched, search.results, view.cursor) = (Some(query), hits, 0);
+                        status
+                    }
+                    Err(e) => e,
+                });
+            }
+            JobDone::Download(result) => match result.and_then(|path| text::load(&path)) {
+                Ok(source) => {
+                    self.palette = None;
+                    self.menu = None;
+                    self.load_text(source);
+                }
+                Err(e) => self.palette_status(e),
+            },
+        }
+    }
+
     /// Theme and colors lists preview the entry under the cursor; other lists show the config.
     fn palette_preview(&mut self) {
         let mut config = self.config.clone();
         if let Some(view) = &self.palette
-            && let Some(field @ (Field::Theme | Field::Colors)) = view.list
+            && let PaletteList::Choices(field @ (Field::Theme | Field::Colors)) = view.list
             && let Some(Command::Set(_, v)) =
                 self.palette_matches().get(view.cursor).map(|e| e.command.clone())
         {
@@ -510,6 +709,15 @@ impl App {
         }
         if let Ok(theme) = config.theme() {
             self.theme = theme;
+        }
+    }
+
+    /// Back to the main list, or closed from it; what a list was waiting for is dropped.
+    fn palette_back(&mut self) {
+        self.job = None;
+        match self.palette.as_ref().map(|v| &v.list) {
+            Some(PaletteList::Main) | None => self.palette = None,
+            Some(_) => self.open_palette(PaletteList::Main),
         }
     }
 
@@ -522,18 +730,29 @@ impl App {
         let last = matches.len().saturating_sub(1);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Esc if view.list.is_some() => self.palette_list(None),
-            KeyCode::Esc => self.palette = None,
-            KeyCode::Backspace if view.query.is_empty() && view.list.is_some() => self.palette_list(None),
-            KeyCode::Backspace if view.query.is_empty() => self.palette = None,
+            KeyCode::Esc => self.palette_back(),
+            KeyCode::Backspace if view.query.is_empty() => self.palette_back(),
             KeyCode::Backspace => {
                 view.query.pop();
                 view.cursor = 0;
+            }
+            KeyCode::Tab | KeyCode::BackTab if matches!(view.list, PaletteList::Gutenberg(_)) => {
+                if let PaletteList::Gutenberg(search) = &mut view.list {
+                    let n = GUTENBERG_LANGS.len();
+                    let step = if key.code == KeyCode::Tab { 1 } else { n - 1 };
+                    *search = GutenbergSearch {
+                        lang: (search.lang + step) % n,
+                        ..GutenbergSearch::default()
+                    };
+                    view.cursor = 0;
+                }
             }
             KeyCode::Down | KeyCode::Tab => view.cursor = (view.cursor + 1).min(last),
             KeyCode::Char('n') if ctrl => view.cursor = (view.cursor + 1).min(last),
             KeyCode::Up | KeyCode::BackTab => view.cursor = view.cursor.saturating_sub(1),
             KeyCode::Char('p') if ctrl => view.cursor = view.cursor.saturating_sub(1),
+            // One search or download at a time.
+            KeyCode::Enter if self.job.is_some() => {}
             KeyCode::Enter => {
                 if let Some(entry) = matches.get(view.cursor).cloned() {
                     return self.run_command(entry);
@@ -551,11 +770,20 @@ impl App {
 
     /// Runs a palette entry. Returns true when the app should quit.
     fn run_command(&mut self, entry: PaletteEntry) -> bool {
-        if self.palette.as_ref().is_some_and(|v| v.list.is_none()) {
+        if self.palette.as_ref().is_some_and(|v| v.list == PaletteList::Main) {
             palette::remember(&mut self.recent, &entry.label, RECENT);
         }
-        // Most commands close everything and go back to typing.
-        self.palette = None;
+        let stays_open = matches!(
+            entry.command,
+            Command::Choose(_)
+                | Command::Books
+                | Command::Gutenberg
+                | Command::Search(_)
+                | Command::Download(_)
+        );
+        if !stays_open {
+            self.palette = None;
+        }
         let back_to_typing = |app: &mut App| app.menu = None;
         match entry.command {
             Command::Mode(m) => {
@@ -579,7 +807,7 @@ impl App {
             Command::Help => self.help = true,
             Command::Quit => return true,
             Command::Choose(f) => {
-                self.palette_list(Some(f));
+                self.open_palette(PaletteList::Choices(f));
                 self.palette_preview();
             }
             Command::Flip(f) => {
@@ -603,6 +831,33 @@ impl App {
                 let cursor = settings::fields().position(|x| x == f).unwrap_or(0);
                 self.open_settings(cursor, Some(settings::text_value(&self.config, f)));
             }
+            Command::Books => self.open_palette(PaletteList::Books),
+            Command::Gutenberg => self.open_palette(PaletteList::Gutenberg(self.gutenberg_search())),
+            Command::Open(path) => match text::load(&path) {
+                Ok(source) => {
+                    self.load_text(source);
+                    back_to_typing(self);
+                }
+                Err(e) => self.error = Some(e),
+            },
+            Command::Search(query) => {
+                let lang = match self.palette.as_ref().map(|v| &v.list) {
+                    Some(PaletteList::Gutenberg(s)) => GUTENBERG_LANGS[s.lang],
+                    _ => "",
+                };
+                self.palette_status(format!("searching \"{query}\"…"));
+                self.start_job(move || JobDone::Search {
+                    result: gutenberg::search(&query, (!lang.is_empty()).then_some(lang)),
+                    query,
+                });
+            }
+            Command::Download(id) => match self.config.books_dir() {
+                Some(dir) => {
+                    self.palette_status(format!("downloading book {id} into {}…", settings::tilde(&dir)));
+                    self.start_job(move || JobDone::Download(gutenberg::download(id, &dir)));
+                }
+                None => self.palette_status("no books folder: set books_dir".into()),
+            },
         }
         false
     }
@@ -703,13 +958,7 @@ impl App {
             KeyCode::Char('H') => self.guide = self.guide.next(),
             KeyCode::Char('c') if self.has_chapters() => self.open_chapters(),
             KeyCode::Char('0') if self.mode == Mode::Text => self.text_from_start(),
-            KeyCode::Char(':') => {
-                self.palette = Some(PaletteView {
-                    query: String::new(),
-                    cursor: 0,
-                    list: None,
-                })
-            }
+            KeyCode::Char(':') => self.open_palette(PaletteList::Main),
             KeyCode::Left => self.menu = Some(cursor.saturating_sub(1)),
             KeyCode::Right => self.menu = Some((cursor + 1).min(last)),
             KeyCode::Char('h') if self.config.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
@@ -926,6 +1175,16 @@ impl App {
     }
 
     pub fn tick(&mut self, now: Instant) {
+        if let Some(job) = &self.job {
+            match job.try_recv() {
+                Ok(done) => {
+                    self.job = None;
+                    self.job_done(done);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.job = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
         match &mut self.game {
             Game::Typing(t) => {
                 t.tick(now);
@@ -1399,15 +1658,15 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         let view = app.palette.as_ref().unwrap();
         assert_eq!(
-            (view.list, view.cursor),
-            (Some(Field::Theme), 0),
+            (&view.list, view.cursor),
+            (&PaletteList::Choices(Field::Theme), 0),
             "terminal is current"
         );
         let before = app.theme.clone();
         press(&mut app, KeyCode::Down);
         assert_ne!(app.theme, before, "preview");
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.palette.as_ref().unwrap().list, None);
+        assert_eq!(app.palette.as_ref().unwrap().list, PaletteList::Main);
         assert_eq!(app.theme, before, "restored");
         // Pick one for real.
         typing(&mut app, "theme");
@@ -1436,6 +1695,118 @@ mod tests {
         press(&mut app, KeyCode::Char(':'));
         typing(&mut app, "quit");
         assert!(press(&mut app, KeyCode::Enter));
+    }
+
+    #[test]
+    fn palette_books_and_gutenberg() {
+        let dir = std::env::temp_dir().join(format!("claptap-palette-books-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("short story.txt"), "Once upon a time.").unwrap();
+        std::fs::write(dir.join("notes.md"), "not a book").unwrap();
+        let mut app = app(Mode::Time, 30);
+        app.config.books_dir = Some(dir.clone());
+        app.config.lang = "french".into();
+        app.lang = "french".into();
+        let typing = |app: &mut App, text: &str| {
+            for c in text.chars() {
+                press(app, KeyCode::Char(c));
+            }
+        };
+        let labels = |app: &App| {
+            app.palette_matches()
+                .into_iter()
+                .map(|e| e.label)
+                .collect::<Vec<_>>()
+        };
+        // open book…: the .txt and .epub files of books_dir.
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char(':'));
+        typing(&mut app, "open book");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(labels(&app), ["short story"]);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            (app.mode, app.palette.is_none(), app.menu),
+            (Mode::Text, true, None)
+        );
+        // search gutenberg…: in the word list's language, tab changes it.
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char(':'));
+        typing(&mut app, "gutenberg");
+        press(&mut app, KeyCode::Enter);
+        let search = |app: &App| match &app.palette.as_ref().unwrap().list {
+            PaletteList::Gutenberg(s) => s.clone(),
+            _ => panic!(),
+        };
+        assert_eq!(GUTENBERG_LANGS[search(&app).lang], "fr");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(GUTENBERG_LANGS[search(&app).lang], "de");
+        press(&mut app, KeyCode::BackTab);
+        assert!(labels(&app).is_empty(), "nothing typed yet");
+        typing(&mut app, "verne");
+        assert_eq!(labels(&app), ["search \"verne\""]);
+        press(&mut app, KeyCode::Enter);
+        assert!(app.job.is_some(), "searching in the background");
+        assert!(
+            app.palette
+                .as_ref()
+                .unwrap()
+                .status
+                .as_deref()
+                .unwrap()
+                .starts_with("searching")
+        );
+        let hit = |id, title: &str| gutenberg::Hit {
+            id,
+            title: title.into(),
+            author: "Jules Verne".into(),
+        };
+        app.job = None;
+        app.job_done(JobDone::Search {
+            query: "verne".into(),
+            result: Ok(vec![
+                hit(5097, "Vingt mille lieues"),
+                hit(4791, "Voyage au centre de la terre"),
+            ]),
+        });
+        assert_eq!(
+            labels(&app),
+            [
+                "Vingt mille lieues — Jules Verne",
+                "Voyage au centre de la terre — Jules Verne"
+            ]
+        );
+        // Typing again offers a new search first.
+        typing(&mut app, " lune");
+        assert_eq!(labels(&app)[0], "search \"verne lune\"");
+        for _ in 0..5 {
+            press(&mut app, KeyCode::Backspace);
+        }
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            app.palette
+                .as_ref()
+                .unwrap()
+                .status
+                .as_deref()
+                .unwrap()
+                .starts_with("downloading book 4791")
+        );
+        // A failed download is shown, the palette stays.
+        app.job = None;
+        app.job_done(JobDone::Download(Err("no book 4791 on Project Gutenberg".into())));
+        assert_eq!(
+            app.palette.as_ref().unwrap().status.as_deref(),
+            Some("no book 4791 on Project Gutenberg")
+        );
+        // A downloaded book is typed right away.
+        let book = dir.join("voyage.txt");
+        std::fs::write(&book, "Le voyage commence.").unwrap();
+        app.job_done(JobDone::Download(Ok(book)));
+        assert!(app.palette.is_none());
+        assert_eq!(app.text.as_ref().unwrap().name, "voyage");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
