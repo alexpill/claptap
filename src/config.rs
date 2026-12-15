@@ -87,7 +87,8 @@ impl Default for Config {
 pub const DEFAULT: &str = r##"# claptap configuration, in config.toml in claptap's config directory
 # (~/.config/claptap on Linux). Every key is optional; command-line flags override them.
 
-# Mode at startup: "time", "words", "zen" (free typing, esc ends it) or "stratagem"
+# Mode at startup: "time", "words", "quote" (a sentence from a book), "zen" (free typing,
+# esc ends it) or "stratagem"
 mode = "time"
 # Seconds for time and stratagem modes
 time = 30
@@ -277,8 +278,8 @@ mod tests {
     fn bad_config_is_an_error_not_a_panic() {
         let unknown = Config::parse("lnag = \"french\"").unwrap_err();
         assert!(unknown.contains("unknown field `lnag`"), "{unknown}");
-        let bad_mode = Config::parse("mode = \"quote\"").unwrap_err();
-        assert!(bad_mode.contains("unknown variant `quote`"), "{bad_mode}");
+        let bad_mode = Config::parse("mode = \"marathon\"").unwrap_err();
+        assert!(bad_mode.contains("unknown variant `marathon`"), "{bad_mode}");
         let bad_type = Config::parse("time = \"60\"").unwrap_err();
         assert!(bad_type.contains("line 1"), "{bad_type}");
         assert!(Config::parse("layout = \"bepo\"").unwrap_err().contains("azerty"));

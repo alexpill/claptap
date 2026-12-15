@@ -1,0 +1,66 @@
+# English quotes: public-domain texts only, each checked word for word against its Project
+# Gutenberg edition by scripts/check_quotes.py. One quote per paragraph; its last line is the
+# source: `-- Author, Title (year) [gutenberg <id>]`. Verse lines are joined with spaces.
+
+It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife.
+-- Jane Austen, Pride and Prejudice (1813) [gutenberg 1342]
+
+It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness, it was the epoch of belief, it was the epoch of incredulity, it was the season of Light, it was the season of Darkness, it was the spring of hope, it was the winter of despair, we had everything before us, we had nothing before us, we were all going direct to Heaven, we were all going direct the other way--in short, the period was so far like the present period, that some of its noisiest authorities insisted on its being received, for good or for evil, in the superlative degree of comparison only.
+-- Charles Dickens, A Tale of Two Cities (1859) [gutenberg 98]
+
+Call me Ishmael. Some years ago-never mind how long precisely-having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world. It is a way I have of driving off the spleen and regulating the circulation.
+-- Herman Melville, Moby-Dick (1851) [gutenberg 2701]
+
+Four score and seven years ago, our fathers brought forth upon this continent a new nation: conceived in liberty, and dedicated to the proposition that all men are created equal.
+-- Abraham Lincoln, Gettysburg Address (1863) [gutenberg 4]
+
+I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach, and not, when I came to die, discover that I had not lived.
+-- Henry David Thoreau, Walden (1854) [gutenberg 205]
+
+Our life is frittered away by detail. An honest man has hardly need to count more than his ten fingers, or in extreme cases he may add his ten toes, and lump the rest. Simplicity, simplicity, simplicity!
+-- Henry David Thoreau, Walden (1854) [gutenberg 205]
+
+Happy families are all alike; every unhappy family is unhappy in its own way.
+-- Leo Tolstoy, Anna Karenina, translated by Constance Garnett (1901) [gutenberg 1399]
+
+To be, or not to be, that is the question: Whether 'tis nobler in the mind to suffer The slings and arrows of outrageous fortune, Or to take arms against a sea of troubles, And by opposing end them?
+-- William Shakespeare, Hamlet (1603) [gutenberg 1524]
+
+Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it, "and what is the use of a book," thought Alice "without pictures or conversations?"
+-- Lewis Carroll, Alice's Adventures in Wonderland (1865) [gutenberg 11]
+
+We hold these truths to be self-evident, that all men are created equal, that they are endowed by their Creator with certain unalienable Rights, that among these are Life, Liberty, and the pursuit of Happiness.
+-- The Declaration of Independence (1776) [gutenberg 1]
+
+There is no such thing as a moral or an immoral book. Books are well written, or badly written. That is all.
+-- Oscar Wilde, The Picture of Dorian Gray (1891) [gutenberg 174]
+
+You see, but you do not observe. The distinction is clear.
+-- Arthur Conan Doyle, A Scandal in Bohemia (1891) [gutenberg 1661]
+
+To Sherlock Holmes she is always the woman. I have seldom heard him mention her under any other name. In his eyes she eclipses and predominates the whole of her sex.
+-- Arthur Conan Doyle, A Scandal in Bohemia (1891) [gutenberg 1661]
+
+You don't know about me without you have read a book by the name of The Adventures of Tom Sawyer; but that ain't no matter. That book was made by Mr. Mark Twain, and he told the truth, mainly.
+-- Mark Twain, Adventures of Huckleberry Finn (1884) [gutenberg 76]
+
+A foolish consistency is the hobgoblin of little minds, adored by little statesmen and philosophers and divines. With consistency a great soul has simply nothing to do. He may as well concern himself with his shadow on the wall.
+-- Ralph Waldo Emerson, Self-Reliance (1841) [gutenberg 2944]
+
+There was no possibility of taking a walk that day.
+-- Charlotte Bronte, Jane Eyre (1847) [gutenberg 1260]
+
+Beware, for I am fearless and therefore powerful.
+-- Mary Shelley, Frankenstein (1818) [gutenberg 84]
+
+Once upon a midnight dreary, while I pondered, weak and weary, Over many a quaint and curious volume of forgotten lore- While I nodded, nearly napping, suddenly there came a tapping, As of some one gently rapping, rapping at my chamber door.
+-- Edgar Allan Poe, The Raven (1845) [gutenberg 1065]
+
+There is grandeur in this view of life, with its several powers, having been originally breathed by the Creator into a few forms or into one; and that, whilst this planet has gone circling on according to the fixed law of gravity, from so simple a beginning endless forms most beautiful and most wonderful have been, and are being evolved.
+-- Charles Darwin, On the Origin of Species (1859) [gutenberg 2009]
+
+No one would have believed in the last years of the nineteenth century that this world was being watched keenly and closely by intelligences greater than man's and yet as mortal as his own; that as men busied themselves about their various concerns they were scrutinised and studied, perhaps almost as narrowly as a man with a microscope might scrutinise the transient creatures that swarm and multiply in a drop of water.
+-- H. G. Wells, The War of the Worlds (1898) [gutenberg 36]
+
+Listen to them--the children of the night. What music they make!
+-- Bram Stoker, Dracula (1897) [gutenberg 345]

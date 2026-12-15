@@ -11,6 +11,7 @@ use crate::gutenberg;
 use crate::history::{self, Record};
 use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::palette;
+use crate::quotes::{self, Quote};
 use crate::settings::{self, Field, SaveError};
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
@@ -25,6 +26,8 @@ pub enum Mode {
     Words,
     /// Free typing, no words to copy; esc ends it.
     Zen,
+    /// A quote from a book (`quotes.rs`); the length is a `quotes::Length` index.
+    Quote,
     Stratagem,
     /// A text file from `--text`, never from the config.
     #[serde(skip)]
@@ -32,13 +35,14 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 4] = [Mode::Time, Mode::Words, Mode::Zen, Mode::Stratagem];
+    pub const ALL: [Mode; 5] = [Mode::Time, Mode::Words, Mode::Quote, Mode::Zen, Mode::Stratagem];
 
     pub fn name(self) -> &'static str {
         match self {
             Mode::Time => "time",
             Mode::Words => "words",
             Mode::Zen => "zen",
+            Mode::Quote => "quote",
             Mode::Stratagem => "stratagem",
             Mode::Text => "text",
         }
@@ -48,6 +52,8 @@ impl Mode {
         match self {
             Mode::Time | Mode::Stratagem => &[15, 30, 60, 120],
             Mode::Words => &[10, 25, 50, 100],
+            // Indexes into `quotes::Length::ALL`: all, short, medium, long.
+            Mode::Quote => &[0, 1, 2, 3],
             Mode::Zen | Mode::Text => &[],
         }
     }
@@ -55,6 +61,14 @@ impl Mode {
     /// No end of its own (zen) or a long one (text): esc ends it and shows the results.
     pub fn ends_on_esc(self) -> bool {
         matches!(self, Mode::Zen | Mode::Text)
+    }
+
+    /// Length items as labels: a number, or a quote length name.
+    pub fn length_label(self, n: u64) -> String {
+        match self {
+            Mode::Quote => quotes::Length::from_value(n).name().into(),
+            _ => n.to_string(),
+        }
     }
 
     /// Picks random words from a list (and so has a language, punctuation and numbers).
@@ -122,6 +136,8 @@ pub struct App {
     pub text_start: usize,
     /// Where the next text session starts, set when one ends (or by `0`), applied on restart.
     text_next: Option<usize>,
+    /// The quote being typed in quote mode.
+    pub quote: Option<Quote>,
     /// Punctuation and numbers in the words; the config bar toggles them for the session.
     pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
@@ -279,6 +295,7 @@ impl App {
             text: None,
             text_start: 0,
             text_next: None,
+            quote: None,
             extras: Extras {
                 punctuation: config.punctuation,
                 numbers: config.numbers,
@@ -318,12 +335,22 @@ impl App {
         match mode {
             Mode::Words => self.config.words,
             Mode::Time | Mode::Stratagem => self.config.time,
-            Mode::Zen | Mode::Text => 0,
+            Mode::Zen | Mode::Text | Mode::Quote => 0,
         }
     }
 
     fn new_words(&self, n: usize, prev: Option<&str>) -> Vec<String> {
         new_words(&self.list, self.extras, &self.lang, n, prev)
+    }
+
+    /// Quote mode with this length filter (`short`...; anything else is all).
+    pub fn set_quote_length(&mut self, name: &str) {
+        let i = quotes::Length::ALL
+            .iter()
+            .position(|l| l.name() == name)
+            .unwrap_or(0);
+        (self.mode, self.length) = (Mode::Quote, i as u64);
+        self.restart();
     }
 
     /// Switches to text mode on `source`.
@@ -357,6 +384,15 @@ impl App {
                 Game::Typing(Test::new(words, Limit::Words(n)))
             }
             Mode::Zen => Game::Typing(Test::zen()),
+            Mode::Quote => {
+                let all = quotes::load(quotes::language(&self.lang));
+                let avoid = self.quote.as_ref().map(|q| q.key.as_str());
+                self.quote = quotes::pick(&all, quotes::Length::from_value(self.length), avoid).cloned();
+                match &self.quote {
+                    Some(q) => Game::Typing(Test::new(q.words.clone(), Limit::Words(q.words.len()))),
+                    None => Game::Typing(Test::zen()),
+                }
+            }
             Mode::Text => Game::Typing(match &self.text {
                 // Fed by chunks like time mode, so a whole book costs nothing to draw.
                 Some(source) => Test::new(
@@ -390,7 +426,7 @@ impl App {
                     .filter(|_| self.mode.has_words())
                     .map(Item::Toggle),
             )
-            .chain(self.mode.has_words().then_some(Item::Lang))
+            .chain((self.mode.has_words() || self.mode == Mode::Quote).then_some(Item::Lang))
             .chain((self.mode != Mode::Stratagem).then_some(Item::Keyboard))
             .collect()
     }
@@ -420,6 +456,22 @@ impl App {
                     self.guide = Guide::Both;
                 }
                 return;
+            }
+            Item::Lang if self.mode == Mode::Quote => {
+                // Quote languages are also built-in word lists, so `lang` stays a valid list.
+                let langs: Vec<&str> = quotes::languages().collect();
+                let current = quotes::language(&self.lang);
+                let next = langs
+                    .iter()
+                    .position(|l| *l == current)
+                    .map_or(0, |i| (i + 1) % langs.len());
+                match words::load(langs[next], self.words_dir.as_deref()) {
+                    Ok(list) => (self.lang, self.list) = (langs[next].to_string(), list),
+                    Err(e) => {
+                        self.error = Some(e);
+                        return;
+                    }
+                }
             }
             Item::Lang => {
                 let next = self
@@ -550,7 +602,7 @@ impl App {
             ));
         }
         for &n in self.mode.lengths() {
-            let label = format!("{} {n}", self.mode.name());
+            let label = format!("{} {}", self.mode.name(), self.mode.length_label(n));
             out.push(entry(label, current(n == self.length), Command::Length(n)));
         }
         out.push(entry("restart".into(), "tab".into(), Command::Restart));
@@ -1215,6 +1267,7 @@ impl App {
             punctuation: false,
             numbers: false,
             chapter: None,
+            quote: None,
         };
         self.screen = match &self.game {
             Game::Typing(test) => {
@@ -1230,6 +1283,10 @@ impl App {
                     (m, _) if m.has_words() => {
                         record.punctuation = self.extras.punctuation;
                         record.numbers = self.extras.numbers;
+                    }
+                    (Mode::Quote, _) => {
+                        record.language = quotes::language(&self.lang).into();
+                        record.quote = self.quote.as_ref().map(|q| q.key.clone());
                     }
                     (Mode::Text, Some(source)) => {
                         record.language = source.name.clone();
@@ -1323,8 +1380,8 @@ mod tests {
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
         let Game::Typing(test) = &app.game else { panic!() };
         assert_eq!(test.words.len(), 25);
-        // Skip "zen" and "stratagem", then the first word count.
-        for _ in 0..3 {
+        // Skip "quote", "zen" and "stratagem", then the first word count.
+        for _ in 0..4 {
             press(&mut app, KeyCode::Right);
         }
         press(&mut app, KeyCode::Char(' '));
@@ -1365,12 +1422,12 @@ mod tests {
             Game::Stratagem(_) => panic!(),
         };
         assert!(typing(&app).iter().all(|w| w.chars().all(char::is_lowercase)));
-        // Cursor to the first toggle: 4 modes, 4 lengths.
+        // Cursor to the first toggle: 5 modes, 4 lengths.
         press(&mut app, KeyCode::Esc);
-        for _ in 0..8 {
+        for _ in 0..9 {
             press(&mut app, KeyCode::Right);
         }
-        assert_eq!(app.menu_items()[8], Item::Toggle(Toggle::Punctuation));
+        assert_eq!(app.menu_items()[9], Item::Toggle(Toggle::Punctuation));
         press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
@@ -1404,6 +1461,63 @@ mod tests {
     }
 
     #[test]
+    fn quote_mode_types_a_quote_and_saves_its_key() {
+        let dir = std::env::temp_dir().join(format!("claptap-quote-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Time, 30);
+        app.history_path = Some(path.clone());
+        app.set_quote_length("short");
+        let quote = app.quote.clone().unwrap();
+        let Game::Typing(test) = &app.game else { panic!() };
+        assert_eq!(test.words, quote.words);
+        assert!(quote.words.join(" ").chars().count() <= 100);
+        let items = app.menu_items();
+        let labels: Vec<String> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Length(n) => Some(app.mode.length_label(*n)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels, ["all", "short", "medium", "long"]);
+        assert!(items.contains(&Item::Lang) && !items.contains(&Item::Toggle(Toggle::Punctuation)));
+        for c in quote.words.join(" ").chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(
+            matches!(app.screen, Screen::Results(_)),
+            "ends after the last word"
+        );
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let r = &records[0];
+        assert_eq!(
+            (r.mode.as_str(), r.mode_value, r.language.as_str()),
+            ("quote", 1, "english")
+        );
+        assert_eq!(r.quote.as_deref(), Some(quote.key.as_str()));
+        assert_eq!(r.accuracy, 100.0);
+        // Tab: another quote of the same length.
+        press(&mut app, KeyCode::Tab);
+        assert_ne!(app.quote.as_ref().unwrap().key, quote.key);
+    }
+
+    #[test]
+    fn quote_language_follows_the_word_list_and_cycles() {
+        let mut app = app(Mode::Time, 30);
+        app.lang = "french_1k".into();
+        app.select(Item::Mode(Mode::Quote));
+        assert_eq!(app.length, 0, "all lengths by default");
+        let french = quotes::load("french");
+        assert!(french.contains(app.quote.as_ref().unwrap()));
+        app.select(Item::Lang);
+        assert_eq!(app.lang, "english");
+        assert!(quotes::load("english").contains(app.quote.as_ref().unwrap()));
+        app.select(Item::Lang);
+        assert_eq!(app.lang, "french");
+    }
+
+    #[test]
     fn zen_ends_on_esc_and_is_saved() {
         let dir = std::env::temp_dir().join(format!("claptap-zen-{}", std::process::id()));
         let path = dir.join("history.jsonl");
@@ -1411,8 +1525,8 @@ mod tests {
         app.history_path = Some(path.clone());
         assert_eq!(
             app.menu_items().len(),
-            5,
-            "4 modes and the keyboard, no lengths or words"
+            6,
+            "5 modes and the keyboard, no lengths or words"
         );
         // Esc before typing opens the menu as usual.
         press(&mut app, KeyCode::Esc);
@@ -1882,8 +1996,9 @@ mod tests {
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
         assert_eq!((app.mode, app.length), (Mode::Words, 50));
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Right);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Right);
+        }
         press(&mut app, KeyCode::Enter);
         assert_eq!((app.mode, app.length), (Mode::Stratagem, 60));
         // hjkl are not directions either.

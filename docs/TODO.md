@@ -66,11 +66,18 @@ The short list, in suggested order. Each item lives in its phase below with the 
     within the batch being decorated, since earlier words of a time test may be on screen.
 - [ ] German noun capitals with punctuation on, once lists have them (phase 1 item)
 - [ ] Personal bests (phase 3) keyed on punctuation / numbers too
-- [ ] Quote mode (built-in quotes file per language, quote length filter): real sentences with
+- [x] Quote mode (built-in quotes file per language, quote length filter): real sentences with
       capitals and punctuation instead of random words
   - `quotes/<lang>.txt`, one quote per paragraph, **public-domain sources only** (old books,
     speeches), with the source on each entry. Length filter: short / medium / long / all.
-  - Race your ghost: on a quote you already typed with a saved score, a ghost caret replays
+  - `src/quotes.rs`; short ≤ 100 chars, medium ≤ 250, long above. English and French, ~20
+    each, checked word for word against their Gutenberg text by `scripts/check_quotes.py`.
+    The language follows the word list (`french_1k` → french, english when there are none).
+    Records carry the quote's key (optional `quote` field), ready for the ghost below.
+- [ ] More quotes: German, Spanish, Italian, Portuguese files, and more long ones in French
+- [ ] Quote search: pick a quote by author or words (command palette sub-list)
+- [ ] Quote mode: race your ghost
+  - On a quote you already typed with a saved score, a ghost caret replays
     your best run on it so you race against yourself (same idea as the pace caret below, keyed
     on the quote). Technical choice to settle: a ghost at the run's average speed (only needs
     wpm, already in the record), or a real replay (store per-character timestamps, an optional

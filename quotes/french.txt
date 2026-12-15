@@ -1,0 +1,58 @@
+# Citations en français : textes du domaine public uniquement, chacune vérifiée mot pour mot
+# contre son édition Project Gutenberg par scripts/check_quotes.py. Une citation par paragraphe ;
+# sa dernière ligne est la source : `-- Auteur, Titre (année) [gutenberg <id>]`. Les vers sont
+# joints par des espaces.
+
+Longtemps, je me suis couché de bonne heure. Parfois, à peine ma bougie éteinte, mes yeux se fermaient si vite que je n'avais pas le temps de me dire: "Je m'endors."
+-- Marcel Proust, Du côté de chez Swann (1913) [gutenberg 2650]
+
+Le bon sens est la chose du monde la mieux partagée; car chacun pense en être si bien pourvu, que ceux même qui sont les plus difficiles à contenter en toute autre chose n'ont point coutume d'en désirer plus qu'ils en ont.
+-- René Descartes, Discours de la méthode (1637) [gutenberg 13846]
+
+Il y avait en Vestphalie, dans le château de M. le baron de Thunder-ten-tronckh, un jeune garçon à qui la nature avait donné les moeurs les plus douces. Sa physionomie annonçait son âme.
+-- Voltaire, Candide (1759) [gutenberg 4650]
+
+Souvent, pour s'amuser, les hommes d'équipage Prennent des albatros, vastes oiseaux des mers, Qui suivent, indolents compagnons de voyage, Le navire glissant sur les gouffres amers. A peine les ont-ils déposés sur les planches, Que ces rois de l'azur, maladroits et honteux, Laissent piteusement leurs grandes ailes blanches Comme des avirons traîner à côté d'eux.
+-- Charles Baudelaire, Les Fleurs du mal (1857) [gutenberg 6099]
+
+Le Poète est semblable au prince des nuées Qui hante la tempête et se rit de l'archer;
+-- Charles Baudelaire, Les Fleurs du mal (1857) [gutenberg 6099]
+
+Il arriva chez nous un dimanche de novembre 189...
+-- Alain-Fournier, Le Grand Meaulnes (1913) [gutenberg 5781]
+
+Nous étions à l'Étude, quand le Proviseur entra, suivi d'un nouveau habillé en bourgeois et d'un garçon de classe qui portait un grand pupitre. Ceux qui dormaient se réveillèrent, et chacun se leva comme surpris dans son travail.
+-- Gustave Flaubert, Madame Bovary (1857) [gutenberg 14155]
+
+En l'année 1872, la maison portant le numéro 7 de Saville-row, Burlington Gardens--maison dans laquelle Sheridan mourut en 1814--, était habitée par Phileas Fogg, esq., l'un des membres les plus singuliers et les plus remarqués du Reform-Club de Londres, bien qu'il semblât prendre à tâche de ne rien faire qui pût attirer l'attention.
+-- Jules Verne, Le Tour du monde en quatre-vingts jours (1872) [gutenberg 800]
+
+Demain, dès l'aube, à l'heure où blanchit la campagne, Je partirai. Vois-tu, je sais que tu m'attends. J'irai par la forêt, j'irai par la montagne. Je ne puis demeurer loin de toi plus longtemps.
+-- Victor Hugo, Les Contemplations (1856) [gutenberg 29844]
+
+Les sanglots longs Des violons De l'automne Blessent mon coeur D'une langueur Monotone.
+-- Paul Verlaine, Poèmes saturniens (1866) [gutenberg 15112]
+
+Et je m'en vais Au vent mauvais Qui m'emporte Deçà, delà, Pareil à la Feuille morte.
+-- Paul Verlaine, Poèmes saturniens (1866) [gutenberg 15112]
+
+A vaincre sans péril, on triomphe sans gloire.
+-- Pierre Corneille, Le Cid (1637) [gutenberg 36011]
+
+Me voici donc seul sur la terre, n'ayant de frère, de prochain, d'ami, de société, que moi-même. Le plus sociable et le plus aimant des humains en a été proscrit par un accord unanime.
+-- Jean-Jacques Rousseau, Les Rêveries du promeneur solitaire (1782) [gutenberg 65434]
+
+Dans la plaine rase, sous la nuit sans étoiles, d'une obscurité et d'une épaisseur d'encre, un homme suivait seul la grande route de Marchiennes à Montsou, dix kilomètres de pavé coupant tout droit, à travers les champs de betteraves. Devant lui, il ne voyait même pas le sol noir, et il n'avait la sensation de l'immense horizon plat que par les souffles du vent de mars, des rafales larges comme sur une mer, glacées d'avoir balayé des lieues de marais et de terres nues.
+-- Émile Zola, Germinal (1885) [gutenberg 5711]
+
+Tous pour un, un pour tous.
+-- Alexandre Dumas, Les Trois Mousquetaires (1844) [gutenberg 13951]
+
+Nous avons tous assez de force pour supporter les maux d'autrui.
+-- François de La Rochefoucauld, Maximes (1665) [gutenberg 14913]
+
+L'hypocrisie est un hommage que le vice rend à la vertu.
+-- François de La Rochefoucauld, Maximes (1665) [gutenberg 14913]
+
+Je sais aussi, dit Candide, qu'il faut cultiver notre jardin.
+-- Voltaire, Candide (1759) [gutenberg 4650]

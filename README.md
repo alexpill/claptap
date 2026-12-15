@@ -12,6 +12,8 @@ history of every run.
 
 - **Time and words modes** (15/30/60/120 s, 10/25/50/100 words) with live wpm and accuracy,
   and **zen mode**: type whatever you want, `esc` ends it
+- **Quote mode**: real sentences from public-domain books (English and French, short, medium
+  or long), each checked word for word against its Project Gutenberg text
 - **Book mode**: type a `.txt` or `.epub` file over as many sessions as you like, it resumes
   where you stopped; a chapter screen shows your progress and stats per chapter. Free books
   from Project Gutenberg can be searched and downloaded from the command line
@@ -72,6 +74,7 @@ claptap --time 60          # 60 s test
 claptap --words 25         # type 25 words
 claptap -p -n              # with punctuation (and capitals) and numbers; punct / num in the option bar
 claptap --lang french_1k   # built-in: english, french, german, spanish, italian, portuguese (200 words), _1k and _10k variants
+claptap --quote short      # a sentence from a book (all, short, medium, long); French with --lang french
 claptap --zen              # free typing, no words to copy; esc shows the results
 claptap gutenberg alice --lang fr   # search Project Gutenberg's free books (French ones here)
 claptap gutenberg --get 5781 --type # download a book to your documents folder and type it
@@ -207,4 +210,5 @@ Bug reports, word lists and layouts are welcome. See [CONTRIBUTING.md](CONTRIBUT
 ## License
 
 Code: [MIT](LICENSE). Built-in word lists (`words/`): [CC-BY-SA 4.0](words/README.md), from
-[wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer.
+[wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer. Quotes (`quotes/`): public-domain
+texts, from their Project Gutenberg editions.

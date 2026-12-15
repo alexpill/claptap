@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 /// `raw` = inputs per minute, `correct_chars` = stratagems completed, `incorrect_chars` = wrong
 /// inputs, `language` is empty and `consistency` is 0. Zen runs (`mode = "zen"`) have
 /// `mode_value` 0 and an empty `language`; text runs (`mode = "text"`) have `mode_value` 0 and
-/// the file name (without extension) as `language`.
+/// the file name (without extension) as `language`. Quote runs (`mode = "quote"`) have the
+/// length filter as `mode_value` (0 all, 1 short, 2 medium, 3 long), the quote language as
+/// `language` and the quote's key in `quote`.
 // shortcut: append-only JSONL read fully into memory; move to SQLite if history gets past ~100k runs.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Record {
@@ -35,6 +37,9 @@ pub struct Record {
     // chapter if per-chapter stats need to be exact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter: Option<usize>,
+    /// Quote mode: the quote's key (hash of its words), to find earlier runs on the same quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {

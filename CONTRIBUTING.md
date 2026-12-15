@@ -41,6 +41,15 @@ Only use sources whose license allows redistribution, and document them in
 
 For a personal list, no change is needed: drop a file in `~/.config/claptap/words/<name>.txt`.
 
+## Adding quotes
+
+`quotes/<language>.txt` holds one quote per paragraph, its last line being the source:
+`-- Author, Title (year) [gutenberg <id>]`. Public-domain texts only (authors dead long enough
+in most countries, old translations). Copy the words exactly from the Project Gutenberg edition,
+straight quotes and `-` for dashes are fine, then run `python3 scripts/check_quotes.py`: it
+downloads each source once and checks every quote is in it. A new language needs its file
+registered in `src/quotes.rs`, under the name of its built-in word list.
+
 ## Adding a keyboard layout
 
 Add an entry to `LAYOUTS` in `src/keyboard.rs`: the unshifted character of each key, row by row,
