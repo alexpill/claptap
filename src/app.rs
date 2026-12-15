@@ -8,6 +8,7 @@ use crate::books;
 use crate::config::Config;
 use crate::history::{self, Record};
 use crate::keyboard::{Guide, LAYOUTS, Layout};
+use crate::palette;
 use crate::settings::{self, Field, SaveError};
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
@@ -136,6 +137,9 @@ pub struct App {
     pub settings: Option<SettingsView>,
     /// Chapter screen open.
     pub chapters: Option<ChapterView>,
+    /// Command palette open.
+    pub palette: Option<PaletteView>,
+    recent: Vec<String>,
     /// Startup values (config file + flags); the settings screen edits and saves them.
     /// Also the lengths used when switching mode, and `vim_mode`.
     pub config: Config,
@@ -153,6 +157,48 @@ pub struct App {
     langs: Vec<String>,
     list: Vec<String>,
 }
+
+/// What a command palette entry does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    Mode(Mode),
+    Length(u64),
+    Restart,
+    Chapters,
+    TextStart,
+    Settings,
+    Help,
+    Quit,
+    /// Opens the list of a settings field's choices.
+    Choose(Field),
+    /// Flips an on/off settings field.
+    Flip(Field),
+    /// Sets a settings field (saved like the settings screen does).
+    Set(Field, String),
+    /// Opens the settings screen on a text field.
+    Edit(Field),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaletteEntry {
+    pub label: String,
+    /// Current value or key, shown dim on the right.
+    pub hint: String,
+    pub command: Command,
+}
+
+/// Command palette (`:` in normal mode).
+pub struct PaletteView {
+    pub query: String,
+    /// Index into the matching entries.
+    pub cursor: usize,
+    /// The choices of a field ("theme…"), or `None` for the main list.
+    pub list: Option<Field>,
+}
+
+/// Recent palette commands kept for the empty query.
+// shortcut: for this run only; save them with the other state (phase 2, state.json) if wanted.
+const RECENT: usize = 5;
 
 /// Chapter screen (`c` in normal mode, text mode with chapters).
 pub struct ChapterView {
@@ -198,6 +244,8 @@ impl App {
             theme: config.theme()?,
             settings: None,
             chapters: None,
+            palette: None,
+            recent: Vec::new(),
             config: config.clone(),
             config_path: None,
             config_read_only: false,
@@ -354,6 +402,211 @@ impl App {
         Some(self.text_start + done)
     }
 
+    fn open_settings(&mut self, cursor: usize, editing: Option<String>) {
+        self.config_read_only = self.config_path.as_deref().is_some_and(settings::is_read_only);
+        self.settings = Some(SettingsView { cursor, editing });
+    }
+
+    /// Text mode: the next session starts at the beginning of the text.
+    fn text_from_start(&mut self) {
+        self.text_next = Some(0);
+        self.store_text_position(0);
+        self.restart();
+    }
+
+    /// Every palette entry of the current list, in their natural order.
+    pub fn palette_entries(&self) -> Vec<PaletteEntry> {
+        let entry = |label: String, hint: String, command| PaletteEntry { label, hint, command };
+        let current = |is: bool| if is { "current".to_string() } else { String::new() };
+        let c = &self.config;
+        if let Some(field) = self.palette.as_ref().and_then(|p| p.list) {
+            let now = settings::value(c, field);
+            return settings::choices(c, field, &self.langs)
+                .into_iter()
+                .map(|v| entry(v.clone(), current(v == now), Command::Set(field, v)))
+                .collect();
+        }
+        let mut out = Vec::new();
+        let modes = Mode::ALL
+            .into_iter()
+            .chain(self.text.is_some().then_some(Mode::Text));
+        for m in modes {
+            out.push(entry(
+                format!("mode {}", m.name()),
+                current(m == self.mode),
+                Command::Mode(m),
+            ));
+        }
+        for &n in self.mode.lengths() {
+            let label = format!("{} {n}", self.mode.name());
+            out.push(entry(label, current(n == self.length), Command::Length(n)));
+        }
+        out.push(entry("restart".into(), "tab".into(), Command::Restart));
+        if self.has_chapters() {
+            out.push(entry("chapters".into(), "c".into(), Command::Chapters));
+        }
+        if self.mode == Mode::Text {
+            out.push(entry(
+                "back to the start of the text".into(),
+                "0".into(),
+                Command::TextStart,
+            ));
+        }
+        // Startup mode and lengths are in the settings screen; the palette changes the running ones.
+        for f in settings::fields().filter(|f| !matches!(f, Field::Mode | Field::Time | Field::Words)) {
+            let value = settings::value(c, f);
+            let choices = settings::choices(c, f, &self.langs);
+            out.push(match () {
+                _ if f.is_text() => entry(format!("{}…", f.key()), value, Command::Edit(f)),
+                _ if choices == ["off", "on"] => entry(f.key().into(), value, Command::Flip(f)),
+                _ => entry(format!("{}…", f.key()), value, Command::Choose(f)),
+            });
+        }
+        out.push(entry("settings".into(), ",".into(), Command::Settings));
+        out.push(entry("help".into(), "?".into(), Command::Help));
+        out.push(entry("quit".into(), "q".into(), Command::Quit));
+        out
+    }
+
+    /// The entries matching the query, best first (recent ones first for an empty main query).
+    pub fn palette_matches(&self) -> Vec<PaletteEntry> {
+        let Some(view) = &self.palette else {
+            return Vec::new();
+        };
+        let entries = self.palette_entries();
+        let labels: Vec<&str> = entries.iter().map(|e| e.label.as_str()).collect();
+        let order = match (view.query.trim().is_empty(), view.list) {
+            (true, None) => palette::recent_first(&labels, &self.recent),
+            (true, Some(_)) => (0..entries.len()).collect(),
+            (false, _) => palette::filter(&labels, &view.query),
+        };
+        order.into_iter().map(|i| entries[i].clone()).collect()
+    }
+
+    /// Opens the main list or a field's choices, the cursor on its current value.
+    fn palette_list(&mut self, list: Option<Field>) {
+        self.palette = Some(PaletteView {
+            query: String::new(),
+            cursor: 0,
+            list,
+        });
+        if list.is_some()
+            && let Some(cursor) = self.palette_matches().iter().position(|e| e.hint == "current")
+            && let Some(view) = &mut self.palette
+        {
+            view.cursor = cursor;
+        }
+    }
+
+    /// Theme and colors lists preview the entry under the cursor; other lists show the config.
+    fn palette_preview(&mut self) {
+        let mut config = self.config.clone();
+        if let Some(view) = &self.palette
+            && let Some(field @ (Field::Theme | Field::Colors)) = view.list
+            && let Some(Command::Set(_, v)) =
+                self.palette_matches().get(view.cursor).map(|e| e.command.clone())
+        {
+            settings::set(&mut config, field, &v);
+        }
+        if let Ok(theme) = config.theme() {
+            self.theme = theme;
+        }
+    }
+
+    /// Returns true when the app should quit.
+    fn palette_key(&mut self, key: KeyEvent) -> bool {
+        let matches = self.palette_matches();
+        let Some(view) = &mut self.palette else {
+            return false;
+        };
+        let last = matches.len().saturating_sub(1);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc if view.list.is_some() => self.palette_list(None),
+            KeyCode::Esc => self.palette = None,
+            KeyCode::Backspace if view.query.is_empty() && view.list.is_some() => self.palette_list(None),
+            KeyCode::Backspace if view.query.is_empty() => self.palette = None,
+            KeyCode::Backspace => {
+                view.query.pop();
+                view.cursor = 0;
+            }
+            KeyCode::Down | KeyCode::Tab => view.cursor = (view.cursor + 1).min(last),
+            KeyCode::Char('n') if ctrl => view.cursor = (view.cursor + 1).min(last),
+            KeyCode::Up | KeyCode::BackTab => view.cursor = view.cursor.saturating_sub(1),
+            KeyCode::Char('p') if ctrl => view.cursor = view.cursor.saturating_sub(1),
+            KeyCode::Enter => {
+                if let Some(entry) = matches.get(view.cursor).cloned() {
+                    return self.run_command(entry);
+                }
+            }
+            KeyCode::Char(c) if !ctrl => {
+                view.query.push(c);
+                view.cursor = 0;
+            }
+            _ => {}
+        }
+        self.palette_preview();
+        false
+    }
+
+    /// Runs a palette entry. Returns true when the app should quit.
+    fn run_command(&mut self, entry: PaletteEntry) -> bool {
+        if self.palette.as_ref().is_some_and(|v| v.list.is_none()) {
+            palette::remember(&mut self.recent, &entry.label, RECENT);
+        }
+        // Most commands close everything and go back to typing.
+        self.palette = None;
+        let back_to_typing = |app: &mut App| app.menu = None;
+        match entry.command {
+            Command::Mode(m) => {
+                self.select(Item::Mode(m));
+                back_to_typing(self);
+            }
+            Command::Length(n) => {
+                self.select(Item::Length(n));
+                back_to_typing(self);
+            }
+            Command::Restart => {
+                self.restart();
+                back_to_typing(self);
+            }
+            Command::Chapters => self.open_chapters(),
+            Command::TextStart => {
+                self.text_from_start();
+                back_to_typing(self);
+            }
+            Command::Settings => self.open_settings(0, None),
+            Command::Help => self.help = true,
+            Command::Quit => return true,
+            Command::Choose(f) => {
+                self.palette_list(Some(f));
+                self.palette_preview();
+            }
+            Command::Flip(f) => {
+                let flipped = if settings::value(&self.config, f) == "on" {
+                    "off"
+                } else {
+                    "on"
+                };
+                if settings::set(&mut self.config, f, flipped) {
+                    self.apply_setting(f);
+                }
+                back_to_typing(self);
+            }
+            Command::Set(f, v) => {
+                if settings::set(&mut self.config, f, &v) {
+                    self.apply_setting(f);
+                }
+                back_to_typing(self);
+            }
+            Command::Edit(f) => {
+                let cursor = settings::fields().position(|x| x == f).unwrap_or(0);
+                self.open_settings(cursor, Some(settings::text_value(&self.config, f)));
+            }
+        }
+        false
+    }
+
     /// Text mode on a book with more than one chapter.
     pub fn has_chapters(&self) -> bool {
         self.mode == Mode::Text && self.text.as_ref().is_some_and(|s| s.chapters.len() > 1)
@@ -449,22 +702,19 @@ impl App {
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('H') => self.guide = self.guide.next(),
             KeyCode::Char('c') if self.has_chapters() => self.open_chapters(),
-            KeyCode::Char('0') if self.mode == Mode::Text => {
-                self.text_next = Some(0);
-                self.store_text_position(0);
-                self.restart();
+            KeyCode::Char('0') if self.mode == Mode::Text => self.text_from_start(),
+            KeyCode::Char(':') => {
+                self.palette = Some(PaletteView {
+                    query: String::new(),
+                    cursor: 0,
+                    list: None,
+                })
             }
             KeyCode::Left => self.menu = Some(cursor.saturating_sub(1)),
             KeyCode::Right => self.menu = Some((cursor + 1).min(last)),
             KeyCode::Char('h') if self.config.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
             KeyCode::Char('l') if self.config.vim_mode => self.menu = Some((cursor + 1).min(last)),
-            KeyCode::Char(',') => {
-                self.config_read_only = self.config_path.as_deref().is_some_and(settings::is_read_only);
-                self.settings = Some(SettingsView {
-                    cursor: 0,
-                    editing: None,
-                })
-            }
+            KeyCode::Char(',') => self.open_settings(0, None),
             KeyCode::Enter | KeyCode::Char(' ') => {
                 self.select(self.menu_items()[cursor].clone());
                 // The item list can shrink or grow after a mode change.
@@ -605,6 +855,9 @@ impl App {
             // Any key closes the help.
             self.help = false;
             return false;
+        }
+        if self.palette.is_some() {
+            return self.palette_key(key);
         }
         if self.settings.is_some() {
             self.settings_key(key);
@@ -1097,6 +1350,92 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(app.chapters.is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn command_palette() {
+        let mut app = app(Mode::Time, 30);
+        let typing = |app: &mut App, text: &str| {
+            for c in text.chars() {
+                press(app, KeyCode::Char(c));
+            }
+        };
+        // `:` while typing is just a character; the palette is a normal-mode command.
+        press(&mut app, KeyCode::Char(':'));
+        assert!(app.palette.is_none());
+        press(&mut app, KeyCode::Tab);
+        let open = |app: &mut App| {
+            press(app, KeyCode::Esc);
+            press(app, KeyCode::Char(':'));
+            assert!(app.palette.is_some());
+        };
+        open(&mut app);
+        typing(&mut app, "mode words");
+        assert_eq!(app.palette_matches()[0].command, Command::Mode(Mode::Words));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.mode, Mode::Words);
+        assert!(app.palette.is_none() && app.menu.is_none(), "back to typing");
+        open(&mut app);
+        typing(&mut app, "words 50");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.length, 50);
+        // Empty query: the last commands first.
+        open(&mut app);
+        let first: Vec<String> = app
+            .palette_matches()
+            .iter()
+            .take(2)
+            .map(|e| e.label.clone())
+            .collect();
+        assert_eq!(first, ["words 50", "mode words"]);
+        // On/off fields flip in place.
+        typing(&mut app, "punct");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.extras.punctuation && app.config.punctuation);
+        // "theme…" lists the themes on the current one; moving previews, esc goes back and restores.
+        open(&mut app);
+        typing(&mut app, "thm");
+        assert_eq!(app.palette_matches()[0].command, Command::Choose(Field::Theme));
+        press(&mut app, KeyCode::Enter);
+        let view = app.palette.as_ref().unwrap();
+        assert_eq!(
+            (view.list, view.cursor),
+            (Some(Field::Theme), 0),
+            "terminal is current"
+        );
+        let before = app.theme.clone();
+        press(&mut app, KeyCode::Down);
+        assert_ne!(app.theme, before, "preview");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.palette.as_ref().unwrap().list, None);
+        assert_eq!(app.theme, before, "restored");
+        // Pick one for real.
+        typing(&mut app, "theme");
+        press(&mut app, KeyCode::Enter);
+        typing(&mut app, "nord");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.config.theme, "nord");
+        // No match: enter does nothing; backspace on an empty query closes.
+        open(&mut app);
+        typing(&mut app, "zzzz");
+        assert!(app.palette_matches().is_empty());
+        press(&mut app, KeyCode::Enter);
+        assert!(app.palette.is_some());
+        for _ in 0..5 {
+            press(&mut app, KeyCode::Backspace);
+        }
+        assert!(app.palette.is_none() && app.menu.is_some());
+        // Text fields open the settings screen, editing.
+        press(&mut app, KeyCode::Char(':'));
+        typing(&mut app, "books_dir");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.settings.as_ref().is_some_and(|s| s.editing.is_some()));
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Esc);
+        // Quit.
+        press(&mut app, KeyCode::Char(':'));
+        typing(&mut app, "quit");
+        assert!(press(&mut app, KeyCode::Enter));
     }
 
     #[test]

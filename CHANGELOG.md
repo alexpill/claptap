@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Command palette: `:` in normal mode, fuzzy search over every mode, length, setting and
+  action (restart, chapters, help, quit); `theme…`, `layout…` and the like open their choices,
+  themes preview while you move; recent commands come first.
 - Text mode (`--text <file>`): type a plain text file or an EPUB (chapters in reading order,
   named after the book's title) from the start; typographic quotes,
   `…`, dashes, non-breaking spaces and ligatures become what a keyboard types. `esc` ends the

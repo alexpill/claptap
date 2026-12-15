@@ -177,19 +177,22 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 
 Every option and action one fuzzy search away, like Monkeytype's command line or the
 `ctrl+shift+p` palette of VS Code and Zed. Terminals don't pass `cmd+k`, and most can't tell
-`ctrl+shift+p` from `ctrl+p` (only with the kitty keyboard protocol), so:
+`ctrl+shift+p` from `ctrl+p`; claptap already has a vim normal mode, so:
 
-- [ ] Open with `:` in normal mode (vim command line) and `ctrl+p` anywhere; esc closes
-- [ ] Popup over the current screen: a query line, the matching commands below (`↑↓` / `ctrl+n`
+- [x] Open with `:` in normal mode only (vim command line); esc closes
+- [x] Popup over the current screen: a query line, the matching commands below (`↑↓` / `ctrl+n`
       `ctrl+p`), `enter` runs one; fuzzy matching (subsequence, word starts and consecutive letters
       score higher) hand-written in a pure `src/palette.rs`, unit-tested, no crate
-- [ ] Commands: every mode and length, punctuation / numbers, word list, layout, guide, theme,
+- [x] Commands: every mode and length, punctuation / numbers, word list, layout, guide, theme,
       every settings field, restart, chapters, back to the start of the text, help, quit
-- [ ] Sub-lists like Monkeytype: "theme…" opens the themes with live preview while moving,
+- [x] Sub-lists like Monkeytype: "theme…" opens the themes with live preview while moving,
       "word list…", "layout…"; esc goes back to the main list
 - [ ] Commands that take text: "open file…" (path, `tab` completes), "search Gutenberg…" (phase 2f)
-- [ ] Recently used commands first when the query is empty
-- [ ] Shown in the `?` help and the normal-mode hints; the option bar and settings screen stay
+- [x] Recently used commands first when the query is empty
+  - For this run only; keep them in `state.json` once it exists (phase 2).
+- [x] Shown in the `?` help and the normal-mode hints; the option bar and settings screen stay
+  - `src/palette.rs` (fuzzy score, filter, recent list); commands and their effects in `app.rs`.
+    Settings fields are saved like in the settings screen; modes and lengths change the running test.
 
 ## Phase 2f — Project Gutenberg books
 
