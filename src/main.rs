@@ -1,4 +1,5 @@
 mod app;
+mod books;
 mod config;
 mod display;
 mod history;
@@ -132,6 +133,9 @@ fn main() {
         }
     };
 
+    app.config_path = config::path();
+    app.history_path = history::path();
+    app.books_path = books::path();
     if let Some(path) = &args.text {
         match text::load(path) {
             Ok(source) => app.load_text(source),
@@ -141,12 +145,12 @@ fn main() {
             }
         }
     }
-    app.config_path = config::path();
-    app.history_path = history::path();
     let mut terminal = ratatui::init();
     // The cursor only shows for `caret = "bar"`; other carets are drawn as styled text.
     let _ = execute!(std::io::stdout(), SetCursorStyle::SteadyBar);
     let result = run(&mut terminal, &mut app);
+    // Quitting mid-text keeps the place reached.
+    app.save_text_progress();
     let _ = execute!(std::io::stdout(), SetCursorStyle::DefaultUserShape);
     ratatui::restore();
     if let Err(e) = result {

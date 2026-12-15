@@ -20,6 +20,7 @@ pub enum Field {
     Lang,
     Punctuation,
     Numbers,
+    TextResume,
     Layout,
     Guide,
     VimMode,
@@ -45,6 +46,7 @@ pub const GROUPS: &[(&str, &[Field])] = &[
             Field::Lang,
             Field::Punctuation,
             Field::Numbers,
+            Field::TextResume,
         ],
     ),
     ("keyboard", &[Field::Layout, Field::Guide, Field::VimMode]),
@@ -83,6 +85,7 @@ impl Field {
             Field::Lang => "lang",
             Field::Punctuation => "punctuation",
             Field::Numbers => "numbers",
+            Field::TextResume => "text_resume",
             Field::Layout => "layout",
             Field::Guide => "guide",
             Field::VimMode => "vim_mode",
@@ -106,6 +109,9 @@ impl Field {
             Field::Lang => "Word list: built-in, or <name>.txt in the word lists folder",
             Field::Punctuation => "Punctuation and capitals in the words (French: space before ; : ! ?)",
             Field::Numbers => "Numbers mixed into the words",
+            Field::TextResume => {
+                "--text starts where you stopped on the same text (0 in normal mode: from the start)"
+            }
             Field::Layout => "Layout of the on-screen keyboard",
             Field::Guide => "Guide under the words at startup (H cycles it while typing)",
             Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
@@ -140,6 +146,7 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::Lang => c.lang.clone(),
         Field::Punctuation => on_off(c.punctuation),
         Field::Numbers => on_off(c.numbers),
+        Field::TextResume => on_off(c.text_resume),
         Field::Layout => c.layout.clone(),
         Field::Guide => c.guide.name().into(),
         Field::VimMode => on_off(c.vim_mode),
@@ -189,7 +196,12 @@ fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::LineSpacing => numbers(LINE_SPACINGS, c.line_spacing),
         Field::Caret => Caret::ALL.iter().map(|c| c.name().into()).collect(),
         Field::Guide => Guide::ALL.iter().map(|g| g.name().into()).collect(),
-        Field::Punctuation | Field::Numbers | Field::VimMode | Field::LiveStats | Field::BigDigits => {
+        Field::Punctuation
+        | Field::Numbers
+        | Field::TextResume
+        | Field::VimMode
+        | Field::LiveStats
+        | Field::BigDigits => {
             vec!["off".into(), "on".into()]
         }
         Field::Theme => theme::BUILT_IN
@@ -226,6 +238,7 @@ pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
         Field::Lang => c.lang = v.clone(),
         Field::Punctuation => c.punctuation = v == "on",
         Field::Numbers => c.numbers = v == "on",
+        Field::TextResume => c.text_resume = v == "on",
         Field::Layout => c.layout = v.clone(),
         Field::Guide => c.guide = *Guide::ALL.iter().find(|g| g.name() == v).unwrap(),
         Field::VimMode => c.vim_mode = v == "on",
@@ -255,6 +268,7 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
         Field::Words => (c.words as i64).into(),
         Field::Punctuation => c.punctuation.into(),
         Field::Numbers => c.numbers.into(),
+        Field::TextResume => c.text_resume.into(),
         Field::VimMode => c.vim_mode.into(),
         Field::LineWidth => (c.line_width as i64).into(),
         Field::Lines => (c.lines as i64).into(),

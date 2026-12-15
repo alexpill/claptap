@@ -138,8 +138,11 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 - [x] Text normalization (pure, unit-tested): curly quotes → straight, `…` → `...`, dashes,
       non-breaking spaces, ligatures; French `« mot »` glued to `"mot"`. Accents stay.
 - [ ] Option to keep typographic characters as they are (`’`, `«`, `—`...)
-- [ ] Resume: position saved per book (`books.json` in the data dir, keyed by file hash), `claptap --text`
+- [x] Resume: position saved per book (`books.json` in the data dir, keyed by file hash), `claptap --text`
       on the same file starts where you stopped; a session ends on Esc, not on a timer
+  - `src/books.rs`; the key is a hash of the words (moved/renamed file keeps its place, edited text
+    starts over). Saved at the end of a session and on quit; `text_resume = false` turns it off,
+    `0` in normal mode goes back to the start, a finished text starts over.
 - [ ] EPUB input (`--text book.epub`): read the spine in order, strip XHTML to text, keep chapter
       titles; needs a zip crate (`zip` with deflate only) and a small hand-written tag stripper
 - [ ] Stats per chapter: wpm, accuracy, time spent, saved to history with `mode = "book"`,

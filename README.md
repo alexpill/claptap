@@ -70,7 +70,7 @@ claptap --words 25         # type 25 words
 claptap -p -n              # with punctuation (and capitals) and numbers; punct / num in the option bar
 claptap --lang french_1k   # built-in: english, french, german, spanish, italian, portuguese (200 words), _1k and _10k variants
 claptap --zen              # free typing, no words to copy; esc shows the results
-claptap --text book.txt    # type a text file from the start (curly quotes, … and dashes made typeable)
+claptap --text book.txt    # type a text file, resuming where you stopped (curly quotes, … and dashes made typeable)
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
 claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula
 claptap --guide both --layout azerty   # keyboard + hands guide (--hands for short): qwerty (US, default), azerty, qwertz, colemak, dvorak, qwerty-uk
@@ -85,6 +85,7 @@ claptap --guide both --layout azerty   # keyboard + hands guide (--hands for sho
 | `esc` | normal mode (orange `NORMAL` badge): the option bar gets focus; in zen mode, ends the test |
 | `←→` / `hl`, `enter` | in normal mode: move, pick an option |
 | `H` | in normal mode: guide under the words: off → both → keyboard → hands |
+| `0` | in normal mode, text mode: back to the start of the text |
 | `,` | in normal mode: settings (`↑↓`/`jk` move, `←→`/`hl`/`enter` change, saved at once) |
 | `?` | in normal mode: help |
 | `esc` / `q` | in normal mode: back to typing (`INSERT`) / quit |

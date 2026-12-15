@@ -22,6 +22,8 @@ pub struct Config {
     pub punctuation: bool,
     /// Numbers mixed into the words.
     pub numbers: bool,
+    /// Text mode starts where the last session on the same text stopped.
+    pub text_resume: bool,
     pub layout: String,
     /// On-screen guide under the words: off, keyboard, hands or both.
     pub guide: Guide,
@@ -56,6 +58,7 @@ impl Default for Config {
             lang: "english".into(),
             punctuation: false,
             numbers: false,
+            text_resume: true,
             layout: "qwerty".into(),
             guide: Guide::Off,
             vim_mode: true,
@@ -90,6 +93,8 @@ lang = "english"
 punctuation = false
 # Numbers mixed into the words
 numbers = false
+# --text starts where you stopped last time on the same text (0 in normal mode: from the start)
+text_resume = true
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"
 # Guide under the words at startup: "off", "keyboard", "hands" or "both" (H cycles them)

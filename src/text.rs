@@ -11,6 +11,24 @@ pub struct Source {
     // shortcut: paragraphs are flattened, so a paragraph break looks like a space; keep their
     // start indexes and break lines in the words view when book mode needs it.
     pub words: Vec<String>,
+    /// Hash of the words, the key for the saved reading position.
+    pub key: String,
+}
+
+impl Source {
+    pub fn new(name: String, words: Vec<String>) -> Self {
+        let key = key(&words);
+        Source { name, words, key }
+    }
+}
+
+/// FNV-1a over the words, stable across Rust versions and platforms (unlike `DefaultHasher`).
+fn key(words: &[String]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in words.iter().flat_map(|w| w.bytes().chain([b' '])) {
+        h = (h ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
 }
 
 /// Reads and normalizes a text file.
@@ -23,7 +41,7 @@ pub fn load(path: &Path) -> Result<Source, String> {
     let name = path
         .file_stem()
         .map_or_else(|| "text".into(), |s| s.to_string_lossy().into_owned());
-    Ok(Source { name, words })
+    Ok(Source::new(name, words))
 }
 
 /// Typographic characters replaced by what a keyboard types: straight quotes, `...`, `-`,
@@ -151,6 +169,11 @@ mod tests {
             ("my book", vec!["Hello".into(), "world...".into()])
         );
         assert!(load(&empty).unwrap_err().contains("no text"));
+        // Same words, same key, whatever the file; other words, other key.
+        std::fs::write(dir.join("moved.txt"), "Hello\nworld…\n").unwrap();
+        assert_eq!(load(&dir.join("moved.txt")).unwrap().key, source.key);
+        assert_ne!(Source::new("x".into(), vec!["Hello".into()]).key, source.key);
+        assert_eq!(key(&[]), "cbf29ce484222325");
         assert!(load(&dir.join("missing.txt")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }

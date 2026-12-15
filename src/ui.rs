@@ -67,7 +67,8 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
         mode = format!("{mode} {}", app.length);
     }
     if let (Mode::Text, Some(source)) = (app.mode, &app.text) {
-        mode = format!("{mode} · {}", source.name);
+        let done = app.text_position().unwrap_or(0) * 100 / source.words.len().max(1);
+        mode = format!("{mode} · {} · {done}%", source.name);
     }
     if app.mode.has_words() {
         mode = format!("{mode} · {}", app.lang);
@@ -181,6 +182,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("←→ / hl", "move in the option bar"),
             ("enter / space", "pick the option"),
             ("H", "guide: off, both, keyboard, hands"),
+            ("0", "text mode: back to the start of the text"),
             (",", "settings (saved to config.toml)"),
             ("?", "this help"),
             ("esc", "back to typing"),
@@ -360,7 +362,7 @@ fn counter(app: &App, test: &Test, now: Instant) -> (&'static str, String) {
             "words",
             format!(
                 "{}/{}",
-                test.typed.len() - usize::from(!test.finished()),
+                app.text_position().unwrap_or(0),
                 app.text.as_ref().map_or(0, |s| s.words.len())
             ),
         ),

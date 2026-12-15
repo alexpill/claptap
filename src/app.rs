@@ -4,6 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::Deserialize;
 
+use crate::books;
 use crate::config::Config;
 use crate::history::{self, Record};
 use crate::keyboard::{Guide, LAYOUTS, Layout};
@@ -114,6 +115,10 @@ pub struct App {
     pub lang: String,
     /// The text typed in text mode (`--text`).
     pub text: Option<text::Source>,
+    /// Index in the text where this session starts (the saved reading position).
+    pub text_start: usize,
+    /// Where the next text session starts, set when one ends (or by `0`), applied on restart.
+    text_next: Option<usize>,
     /// Punctuation and numbers in the words; the config bar toggles them for the session.
     pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
@@ -140,6 +145,8 @@ pub struct App {
     pub unsaved: Option<String>,
     /// Where finished tests are appended; `None` doesn't save (tests).
     pub history_path: Option<PathBuf>,
+    /// Where text mode keeps reading positions; `None` doesn't (tests).
+    pub books_path: Option<PathBuf>,
     words_dir: Option<PathBuf>,
     langs: Vec<String>,
     list: Vec<String>,
@@ -168,6 +175,8 @@ impl App {
             length: 0,
             lang: config.lang.clone(),
             text: None,
+            text_start: 0,
+            text_next: None,
             extras: Extras {
                 punctuation: config.punctuation,
                 numbers: config.numbers,
@@ -184,6 +193,7 @@ impl App {
             config_read_only: false,
             unsaved: None,
             history_path: None,
+            books_path: None,
             langs: words::available(words_dir.as_deref()),
             words_dir,
             list,
@@ -207,12 +217,22 @@ impl App {
 
     /// Switches to text mode on `source`.
     pub fn load_text(&mut self, source: text::Source) {
+        self.text_start = match &self.books_path {
+            Some(path) if self.config.text_resume => {
+                books::position(&books::read(path), &source.key, source.words.len())
+            }
+            _ => 0,
+        };
         self.text = Some(source);
+        self.text_next = None;
         (self.mode, self.length) = (Mode::Text, 0);
         self.restart();
     }
 
     pub fn restart(&mut self) {
+        if let Some(next) = self.text_next.take() {
+            self.text_start = next;
+        }
         self.game = match self.mode {
             Mode::Time => Game::Typing(Test::new(
                 self.new_words(TIME_MODE_BUFFER * 2, None),
@@ -229,7 +249,13 @@ impl App {
             Mode::Text => Game::Typing(match &self.text {
                 // Fed by chunks like time mode, so a whole book costs nothing to draw.
                 Some(source) => Test::new(
-                    source.words.iter().take(TIME_MODE_BUFFER * 2).cloned().collect(),
+                    source
+                        .words
+                        .iter()
+                        .skip(self.text_start)
+                        .take(TIME_MODE_BUFFER * 2)
+                        .cloned()
+                        .collect(),
                     Limit::Text,
                 ),
                 None => Test::zen(),
@@ -303,6 +329,40 @@ impl App {
         self.restart();
     }
 
+    /// Words of the text typed so far, this session included (the current word isn't, until done).
+    pub fn text_position(&self) -> Option<usize> {
+        let (Mode::Text, Game::Typing(test)) = (self.mode, &self.game) else {
+            return None;
+        };
+        let last = test.typed.len() - 1;
+        let done = last + usize::from(test.finished() && test.typed[last] == test.words[last]);
+        Some(self.text_start + done)
+    }
+
+    /// Saves how far a running text session got, when `text_resume` is on: for quitting mid-text.
+    pub fn save_text_progress(&mut self) {
+        if self.game.started()
+            && !self.game.finished()
+            && let Some(position) = self.text_position()
+        {
+            self.store_text_position(position);
+        }
+    }
+
+    fn store_text_position(&mut self, position: usize) {
+        let (Some(path), Some(source), true) = (&self.books_path, &self.text, self.config.text_resume) else {
+            return;
+        };
+        let entry = books::Entry {
+            name: source.name.clone(),
+            position,
+            words: source.words.len(),
+        };
+        if let Err(e) = books::save(path, &source.key, entry) {
+            self.error = Some(format!("reading position not saved: {e}"));
+        }
+    }
+
     fn menu_key(&mut self, key: KeyEvent, cursor: usize) -> bool {
         let last = self.menu_items().len() - 1;
         match key.code {
@@ -310,6 +370,11 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('H') => self.guide = self.guide.next(),
+            KeyCode::Char('0') if self.mode == Mode::Text => {
+                self.text_next = Some(0);
+                self.store_text_position(0);
+                self.restart();
+            }
             KeyCode::Left => self.menu = Some(cursor.saturating_sub(1)),
             KeyCode::Right => self.menu = Some((cursor + 1).min(last)),
             KeyCode::Char('h') if self.config.vim_mode => self.menu = Some(cursor.saturating_sub(1)),
@@ -417,7 +482,9 @@ impl App {
             Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
             Field::Guide => self.guide = c.guide,
             // Read from the config at each draw.
-            Field::VimMode
+            // Read when a text is loaded.
+            Field::TextResume
+            | Field::VimMode
             | Field::LineWidth
             | Field::Lines
             | Field::LineSpacing
@@ -503,7 +570,8 @@ impl App {
                         if let (Mode::Text, Some(source)) = (self.mode, &self.text)
                             && test.words.len() - test.typed.len() < TIME_MODE_BUFFER
                         {
-                            let next = source.words.iter().skip(test.words.len()).take(TIME_MODE_BUFFER);
+                            let from = self.text_start + test.words.len();
+                            let next = source.words.iter().skip(from).take(TIME_MODE_BUFFER);
                             test.words.extend(next.cloned());
                         }
                     }
@@ -588,6 +656,12 @@ impl App {
             self.error = history::append(path, &record)
                 .err()
                 .map(|e| format!("history not saved: {e}"));
+        }
+        // The next session (tab) goes on from here; a finished text starts over.
+        if let (Some(position), Some(source)) = (self.text_position(), &self.text) {
+            let next = position % source.words.len();
+            self.store_text_position(next);
+            self.text_next = Some(next);
         }
     }
 }
@@ -774,10 +848,7 @@ mod tests {
         app.history_path = Some(path.clone());
         assert!(!app.menu_items().contains(&Item::Mode(Mode::Text)));
         let words: Vec<String> = (0..250).map(|i| format!("w{i}")).collect();
-        app.load_text(text::Source {
-            name: "book".into(),
-            words: words.clone(),
-        });
+        app.load_text(text::Source::new("book".into(), words.clone()));
         assert_eq!(app.mode, Mode::Text);
         assert!(app.menu_items().contains(&Item::Mode(Mode::Text)));
         let current = |app: &App| match &app.game {
@@ -806,6 +877,79 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(records.len(), 2);
         assert!(records.iter().all(|r| r.mode == "text" && r.language == "book"));
+    }
+
+    #[test]
+    fn text_mode_resumes_where_it_stopped() {
+        let dir = std::env::temp_dir().join(format!("claptap-resume-{}", std::process::id()));
+        let words: Vec<String> = (0..30).map(|i| format!("w{i}")).collect();
+        let source = || text::Source::new("book".into(), words.clone());
+        let new_app = || {
+            let mut app = app(Mode::Time, 30);
+            app.books_path = Some(dir.join("books.json"));
+            app.load_text(source());
+            app
+        };
+        let type_words = |app: &mut App, n: usize| {
+            for _ in 0..n {
+                let Game::Typing(t) = &app.game else { panic!() };
+                let w = t.words[t.typed.len() - 1].clone();
+                for c in w.chars().chain([' ']) {
+                    press(app, KeyCode::Char(c));
+                }
+            }
+        };
+        let first = |app: &App| match &app.game {
+            Game::Typing(t) => t.words[0].clone(),
+            Game::Stratagem(_) => panic!(),
+        };
+        // Session 1: 5 words and half of the 6th, then esc: the 6th is typed again next time.
+        let mut app = new_app();
+        type_words(&mut app, 5);
+        press(&mut app, KeyCode::Char('w'));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.text_position(), Some(5));
+        // Tab goes on from there.
+        press(&mut app, KeyCode::Tab);
+        assert_eq!((app.text_start, first(&app)), (5, "w5".into()));
+        // Session 2 quits mid-text (ctrl+c): saved too, and a new run picks it up.
+        type_words(&mut app, 3);
+        app.save_text_progress();
+        let mut app = new_app();
+        assert_eq!(first(&app), "w8");
+        // `0` in normal mode goes back to the start, for this run and the next.
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('0'));
+        assert_eq!(first(&app), "w0");
+        assert_eq!(first(&new_app()), "w0");
+        // Finishing the text starts it over.
+        let mut app = new_app();
+        type_words(&mut app, 29);
+        for c in "w29".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(app.game.finished());
+        assert_eq!(app.text_position(), Some(30));
+        assert_eq!(first(&new_app()), "w0");
+        // text_resume = false: nothing read or written.
+        let mut app = new_app();
+        type_words(&mut app, 4);
+        press(&mut app, KeyCode::Esc);
+        let mut off = app_without_resume(&dir);
+        off.load_text(source());
+        assert_eq!(first(&off), "w0");
+        type_words(&mut off, 2);
+        press(&mut off, KeyCode::Esc);
+        off.save_text_progress();
+        assert_eq!(first(&new_app()), "w4");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn app_without_resume(dir: &std::path::Path) -> App {
+        let mut app = app(Mode::Time, 30);
+        app.books_path = Some(dir.join("books.json"));
+        app.config.text_resume = false;
+        app
     }
 
     #[test]
@@ -908,8 +1052,9 @@ mod tests {
         // First row is mode: change it, the running test follows.
         press(&mut app, KeyCode::Char('l'));
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
-        // Down to theme (mode, time, words, lang, punctuation, numbers, layout, guide, vim_mode, theme).
-        for _ in 0..9 {
+        // Down to theme (mode, time, words, lang, punctuation, numbers, text_resume, layout, guide,
+        // vim_mode, theme).
+        for _ in 0..10 {
             press(&mut app, KeyCode::Char('j'));
         }
         press(&mut app, KeyCode::Enter);
