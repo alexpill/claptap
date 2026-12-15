@@ -70,6 +70,11 @@ The short list, in suggested order. Each item lives in its phase below with the 
       capitals and punctuation instead of random words
   - `quotes/<lang>.txt`, one quote per paragraph, **public-domain sources only** (old books,
     speeches), with the source on each entry. Length filter: short / medium / long / all.
+  - Race your ghost: on a quote you already typed with a saved score, a ghost caret replays
+    your best run on it so you race against yourself (same idea as the pace caret below, keyed
+    on the quote). Technical choice to settle: a ghost at the run's average speed (only needs
+    wpm, already in the record), or a real replay (store per-character timestamps, an optional
+    `Record` field or a side file per quote, so the ghost speeds up and slows down where you did).
 - [x] Zen mode (free typing, no target, ends on Esc)
   - `Limit::Zen` in `typing.rs`: the target follows the input, so stats and the view work unchanged;
     backspace goes back into any word. Every keystroke counts as correct (accuracy is always 100%).
