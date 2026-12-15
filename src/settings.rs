@@ -27,6 +27,7 @@ pub enum Field {
     Theme,
     Colors,
     WordsDir,
+    BooksDir,
     LineWidth,
     Lines,
     LineSpacing,
@@ -62,7 +63,7 @@ pub const GROUPS: &[(&str, &[Field])] = &[
             Field::BigDigits,
         ],
     ),
-    ("files", &[Field::WordsDir]),
+    ("files", &[Field::WordsDir, Field::BooksDir]),
 ];
 
 pub fn fields() -> impl Iterator<Item = Field> {
@@ -92,6 +93,7 @@ impl Field {
             Field::Theme => "theme",
             Field::Colors => "colors",
             Field::WordsDir => "words_dir",
+            Field::BooksDir => "books_dir",
             Field::LineWidth => "line_width",
             Field::Lines => "lines",
             Field::LineSpacing => "line_spacing",
@@ -118,6 +120,9 @@ impl Field {
             Field::Theme => "Colors; [themes.<name>] in config.toml adds your own",
             Field::Colors => "auto: none with NO_COLOR, exact if COLORTERM=truecolor, else 256",
             Field::WordsDir => "Folder of your own word lists; enter to edit, empty for the default",
+            Field::BooksDir => {
+                "Where `claptap gutenberg` downloads books; enter to edit, empty for the default"
+            }
             Field::LineWidth => "Widest line of words, in columns (the terminal's width still limits it)",
             Field::Lines => "Lines of words shown while typing",
             Field::LineSpacing => "Blank lines between lines of words",
@@ -129,7 +134,7 @@ impl Field {
 
     /// Typed in rather than picked from a list.
     pub fn is_text(self) -> bool {
-        self == Field::WordsDir
+        matches!(self, Field::WordsDir | Field::BooksDir)
     }
 }
 
@@ -152,6 +157,11 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::VimMode => on_off(c.vim_mode),
         Field::Theme => c.theme.clone(),
         Field::Colors => c.colors.name().into(),
+        Field::BooksDir => match (&c.books_dir, c.books_dir()) {
+            (Some(p), _) => p.display().to_string(),
+            (None, Some(default)) => format!("default ({})", tilde(&default)),
+            (None, None) => "default".into(),
+        },
         Field::WordsDir => match (&c.words_dir, c.words_dir()) {
             (Some(p), _) => p.display().to_string(),
             (None, Some(default)) => format!("default ({})", tilde(&default)),
@@ -215,7 +225,7 @@ fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
             )
             .collect(),
         Field::Colors => Colors::ALL.iter().map(|c| c.name().into()).collect(),
-        Field::WordsDir => vec![],
+        Field::WordsDir | Field::BooksDir => vec![],
     }
 }
 
@@ -244,7 +254,7 @@ pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
         Field::VimMode => c.vim_mode = v == "on",
         Field::Theme => c.theme = v.clone(),
         Field::Colors => c.colors = *Colors::ALL.iter().find(|x| x.name() == v).unwrap(),
-        Field::WordsDir => return false,
+        Field::WordsDir | Field::BooksDir => return false,
         Field::LineWidth => c.line_width = v.parse().unwrap(),
         Field::Lines => c.lines = v.parse().unwrap(),
         Field::LineSpacing => c.line_spacing = v.parse().unwrap(),
@@ -255,10 +265,31 @@ pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
     true
 }
 
-/// Sets `words_dir` from typed text; blank means the default folder.
-pub fn set_words_dir(c: &mut Config, text: &str) {
+/// The folder a text field holds, as set in the config (`None`: the default).
+fn dir_mut(c: &mut Config, f: Field) -> Option<&mut Option<PathBuf>> {
+    match f {
+        Field::WordsDir => Some(&mut c.words_dir),
+        Field::BooksDir => Some(&mut c.books_dir),
+        _ => None,
+    }
+}
+
+/// The text a text field starts with when editing it.
+pub fn text_value(c: &Config, f: Field) -> String {
+    let dir = match f {
+        Field::WordsDir => &c.words_dir,
+        Field::BooksDir => &c.books_dir,
+        _ => return String::new(),
+    };
+    dir.as_ref().map(|p| p.display().to_string()).unwrap_or_default()
+}
+
+/// Sets a folder field from typed text; blank means the default folder.
+pub fn set_text(c: &mut Config, f: Field, text: &str) {
     let text = text.trim();
-    c.words_dir = (!text.is_empty()).then(|| PathBuf::from(text));
+    if let Some(dir) = dir_mut(c, f) {
+        *dir = (!text.is_empty()).then(|| PathBuf::from(text));
+    }
 }
 
 /// What to write for a field; `None` removes the key (back to the default).
@@ -276,6 +307,7 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
         Field::LiveStats => c.live_stats.into(),
         Field::BigDigits => c.big_digits.into(),
         Field::WordsDir => c.words_dir.as_ref()?.display().to_string().into(),
+        Field::BooksDir => c.books_dir.as_ref()?.display().to_string().into(),
         _ => value(c, f).into(),
     })
 }
@@ -433,13 +465,14 @@ mod tests {
         c.live_stats = false;
         c.caret = Caret::Underline;
         c.big_digits = true;
-        set_words_dir(&mut c, " ~/my lists ");
+        set_text(&mut c, Field::WordsDir, " ~/my lists ");
+        set_text(&mut c, Field::BooksDir, "~/Books");
         let mut text = config::DEFAULT.to_string() + "[themes.mine]\nbase = \"nord\"\n";
         for f in fields() {
             text = set_key(&text, f.key(), toml_value(&c, f)).unwrap();
         }
         assert_eq!(Config::parse(&text).unwrap(), c);
-        set_words_dir(&mut c, "");
+        set_text(&mut c, Field::WordsDir, "");
         let text = set_key(&text, "words_dir", toml_value(&c, Field::WordsDir)).unwrap();
         assert_eq!(Config::parse(&text).unwrap(), c);
     }

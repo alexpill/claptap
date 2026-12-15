@@ -13,7 +13,8 @@ history of every run.
 - **Time and words modes** (15/30/60/120 s, 10/25/50/100 words) with live wpm and accuracy,
   and **zen mode**: type whatever you want, `esc` ends it
 - **Book mode**: type a `.txt` or `.epub` file over as many sessions as you like, it resumes
-  where you stopped; a chapter screen shows your progress and stats per chapter
+  where you stopped; a chapter screen shows your progress and stats per chapter. Free books
+  from Project Gutenberg can be searched and downloaded from the command line
 - **Results with a graph**: wpm, raw, accuracy, consistency, and a braille chart of your speed
   and errors second by second
 - **History**: every finished test is appended to a plain JSONL file you own
@@ -72,6 +73,8 @@ claptap --words 25         # type 25 words
 claptap -p -n              # with punctuation (and capitals) and numbers; punct / num in the option bar
 claptap --lang french_1k   # built-in: english, french, german, spanish, italian, portuguese (200 words), _1k and _10k variants
 claptap --zen              # free typing, no words to copy; esc shows the results
+claptap gutenberg alice --lang fr   # search Project Gutenberg's free books (French ones here)
+claptap gutenberg --get 5781 --type # download a book to your documents folder and type it
 claptap --text book.epub   # type a book (.epub or .txt), resuming where you stopped; curly quotes, … and dashes made typeable
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
 claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula

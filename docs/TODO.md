@@ -159,6 +159,31 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 - [ ] Title pages split into several chapters when an EPUB uses `h2` for the author line: merge
       chapters of a few words into the next one
 - [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
+- [x] Untitled chapters (EPUB without headings) named after their first paragraph when it is short
+
+## Phase 2e — Project Gutenberg books
+
+Find and download free books without leaving the terminal. Search goes to the official OPDS
+catalog (`gutenberg.org/ebooks/search.opds/?query=...`, `l.fr` in the query filters by language);
+the network goes through the system's `curl` (`src/gutenberg.rs`), no HTTP/TLS crate.
+
+- [x] `claptap gutenberg <words> [--lang fr]`: search, print ids, titles and authors
+- [x] `claptap gutenberg --get <id> [--type]`: download the EPUB into `books_dir`, then type it
+  - File named after the title and id (`le-grand-meaulnes-5781.epub`); an existing file is kept.
+  - The Nix package wraps `claptap` with curl on `PATH` (the system's curl wins).
+- [x] `books_dir` (config, settings screen): where books go; default the documents folder
+- [ ] In-app search screen (a normal-mode key, e.g. `g`): type a query, cycle the language
+      (all / en / fr / de / es / it / pt, default from `lang`), results list with `jk`, `enter`
+      downloads and starts typing the book
+  - Run curl on a thread and show "searching…" / "downloading…" so the UI never freezes;
+    esc cancels. Logic (query, results, selection) in `gutenberg.rs`, unit-tested.
+- [ ] Library screen: the `.epub` / `.txt` files in `books_dir` with their reading progress from
+      `books.json` (not started / 34% / done), open one; reachable from the search screen too
+- [ ] Sort results: most downloaded (`sort_order=downloads`), title, newest (`release_date`)
+- [ ] More results: OPDS pages of 25 (`start_index`), "load more" at the end of the list
+- [ ] Fallback when a book has no EPUB 3: `.epub.noimages`, then the plain text (`.txt.utf-8`)
+- [ ] Show the book's language and download count in results (from the OPDS entry page)
+- [ ] `shortcut`: curl is required to download; switch to `ureq` if users report it missing
 
 ## Phase 3 — History and stats dashboard
 

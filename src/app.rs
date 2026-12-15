@@ -486,7 +486,7 @@ impl App {
                 KeyCode::Esc => view.editing = None,
                 KeyCode::Enter => {
                     let text = view.editing.take().unwrap_or_default();
-                    settings::set_words_dir(&mut self.config, &text);
+                    settings::set_text(&mut self.config, field, &text);
                     self.apply_setting(field);
                 }
                 KeyCode::Backspace => {
@@ -518,8 +518,7 @@ impl App {
             view.cursor = view.cursor.saturating_add_signed(step).min(fields.len() - 1);
         } else if field.is_text() {
             if key.code == KeyCode::Enter {
-                let current = self.config.words_dir.as_ref().map(|p| p.display().to_string());
-                view.editing = Some(current.unwrap_or_default());
+                view.editing = Some(settings::text_value(&self.config, field));
             }
         } else if settings::cycle(&mut self.config, field, step, &self.langs) {
             self.apply_setting(field);
@@ -577,6 +576,8 @@ impl App {
                     return;
                 }
             },
+            // Read when downloading.
+            Field::BooksDir => {}
             Field::WordsDir => {
                 self.words_dir = c.words_dir();
                 self.langs = words::available(self.words_dir.as_deref());
@@ -1214,10 +1215,12 @@ mod tests {
                     std::env::var("COLORTERM").ok().as_deref(),
                 ))
         );
-        // Last row is the words folder: enter edits, typing goes into the text.
-        for _ in 0..20 {
+        // The words folder is just above the last row (books folder): enter edits, typing goes
+        // into the text.
+        for _ in 0..30 {
             press(&mut app, KeyCode::Down);
         }
+        press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Enter);
         for c in "/tmp/lists".chars() {
             press(&mut app, KeyCode::Char(c));

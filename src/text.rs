@@ -38,14 +38,15 @@ impl Source {
         Source::from_chapters(name, vec![(String::new(), paragraphs)])
     }
 
-    /// Chapters as (title, paragraphs); empty chapters are dropped, an empty title becomes the
-    /// chapter's first words.
+    /// Chapters as (title, paragraphs); empty chapters are dropped. An empty title becomes the
+    /// first paragraph when it is short (it's nearly always a heading), else the first words.
     pub fn from_chapters(name: String, chapters: Vec<(String, Vec<Vec<String>>)>) -> Self {
         let mut starts = Vec::new();
         let mut words = Vec::new();
         let mut marks = Vec::new();
         for (title, paragraphs) in chapters {
             let start = words.len();
+            let first_len = paragraphs.iter().find(|p| !p.is_empty()).map_or(0, Vec::len);
             for p in paragraphs.into_iter().filter(|p| !p.is_empty()) {
                 starts.push(words.len());
                 words.extend(p);
@@ -54,6 +55,7 @@ impl Source {
                 continue;
             }
             let title = match title.split_whitespace().collect::<Vec<_>>().join(" ") {
+                t if t.is_empty() && first_len <= 10 => words[start..start + first_len].join(" "),
                 t if t.is_empty() => {
                     let first: Vec<&str> = words[start..].iter().take(6).map(String::as_str).collect();
                     format!("{}…", first.join(" "))
@@ -272,7 +274,10 @@ mod tests {
         let s = Source::from_chapters(
             "x".into(),
             vec![
-                (String::new(), p("Title page of the book here and more")),
+                (
+                    String::new(),
+                    p("Title page of the book here and more words, twelve in all"),
+                ),
                 ("  Chapter\n One ".into(), p("Chapter One\n\nIt began.")),
                 ("Empty".into(), vec![]),
                 ("Two".into(), p("Two\n\nEnd.")),
@@ -280,17 +285,26 @@ mod tests {
         );
         let titles: Vec<&str> = s.chapters.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(titles, ["Title page of the book here…", "Chapter One", "Two"]);
-        assert_eq!(s.chapters.iter().map(|c| c.start).collect::<Vec<_>>(), [0, 8, 12]);
+        assert_eq!(
+            s.chapters.iter().map(|c| c.start).collect::<Vec<_>>(),
+            [0, 12, 16]
+        );
         assert_eq!(
             (
                 s.chapter_at(0),
-                s.chapter_at(8),
-                s.chapter_at(11),
+                s.chapter_at(12),
+                s.chapter_at(15),
                 s.chapter_at(99)
             ),
             (0, 1, 1, 2)
         );
-        assert_eq!((s.chapter_words(1), s.chapter_words(2)), (8..12, 12..14));
+        assert_eq!((s.chapter_words(1), s.chapter_words(2)), (12..16, 16..18));
+        // Untitled, but a short first paragraph: that's the heading.
+        let s = Source::from_chapters(
+            "x".into(),
+            vec![(String::new(), p("1 - VOUS AVEZ DIT BONHEUR ?\n\nLe texte."))],
+        );
+        assert_eq!(s.chapters[0].title, "1 - VOUS AVEZ DIT BONHEUR ?");
     }
 
     #[test]

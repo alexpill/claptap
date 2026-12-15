@@ -31,6 +31,8 @@ pub struct Config {
     pub vim_mode: bool,
     /// Folder of user word lists; `<config>/words` when unset. A leading `~` is the home dir.
     pub words_dir: Option<PathBuf>,
+    /// Where downloaded books go; the documents folder when unset. A leading `~` is the home dir.
+    pub books_dir: Option<PathBuf>,
     /// A built-in theme or one of `themes`.
     pub theme: String,
     pub colors: Colors,
@@ -66,6 +68,7 @@ impl Default for Config {
             guide: Guide::Off,
             vim_mode: true,
             words_dir: None,
+            books_dir: None,
             theme: "terminal".into(),
             colors: Colors::Auto,
             themes: BTreeMap::new(),
@@ -107,6 +110,8 @@ guide = "off"
 vim_mode = true
 # Folder of your own word lists (<name>.txt); default: words/ next to this file
 # words_dir = "~/typing/words"
+# Folder for books downloaded with `claptap gutenberg`; default: your documents folder
+# books_dir = "~/Books"
 # Colors: terminal (follows your terminal's palette), gruvbox, catppuccin, catppuccin-latte,
 # nord, tokyonight, dracula, or one of your themes below
 theme = "terminal"
@@ -198,11 +203,18 @@ impl Config {
     /// Where user word lists are read from.
     pub fn words_dir(&self) -> Option<PathBuf> {
         match &self.words_dir {
-            Some(p) => {
-                let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
-                Some(expand_home(p, home.as_deref()))
-            }
+            Some(p) => Some(home_expanded(p)),
             None => crate::dirs().map(|d| d.config_dir().join("words")),
+        }
+    }
+
+    /// Where downloaded books go: `books_dir`, else the documents folder, else `<data>/books`.
+    pub fn books_dir(&self) -> Option<PathBuf> {
+        match &self.books_dir {
+            Some(p) => Some(home_expanded(p)),
+            None => directories::UserDirs::new()
+                .and_then(|u| u.document_dir().map(Path::to_path_buf))
+                .or_else(|| crate::dirs().map(|d| d.data_dir().join("books"))),
         }
     }
 }
@@ -221,6 +233,11 @@ pub fn load() -> Result<Config, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
+}
+
+fn home_expanded(p: &Path) -> PathBuf {
+    let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
+    expand_home(p, home.as_deref())
 }
 
 fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {

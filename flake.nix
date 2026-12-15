@@ -21,6 +21,11 @@
           version = (pkgs.lib.importTOML ./Cargo.toml).package.version;
           src = pkgs.lib.cleanSource ./.;
           cargoLock.lockFile = ./Cargo.lock;
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          # `claptap gutenberg` downloads through curl; the system's own curl still wins.
+          postInstall = ''
+            wrapProgram $out/bin/claptap --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl ]}
+          '';
           meta = {
             description = "A typing test for the terminal, with stats and graphs";
             homepage = "https://github.com/alexpill/claptap";

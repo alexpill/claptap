@@ -3,6 +3,7 @@ mod books;
 mod config;
 mod display;
 mod epub;
+mod gutenberg;
 mod history;
 mod keyboard;
 mod settings;
@@ -70,6 +71,64 @@ struct Args {
     /// Print a commented config.toml with the default values, then exit
     #[arg(long)]
     print_default_config: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Search Project Gutenberg's free books, or download one (EPUB) to books_dir
+    ///
+    /// Searching asks gutenberg.org through curl and prints the matches with their ids;
+    /// --get <ID> downloads that book to books_dir (your documents folder by default).
+    Gutenberg {
+        /// Words to look for in titles and authors
+        #[arg(required_unless_present = "get")]
+        query: Vec<String>,
+        /// Only books in this language: a code like en, fr, de, es, it, pt
+        #[arg(short, long)]
+        lang: Option<String>,
+        /// Download the book with this id (from the search results)
+        #[arg(short, long, value_name = "ID", conflicts_with_all = ["query", "lang"])]
+        get: Option<u32>,
+        /// After --get, start typing the book
+        #[arg(long = "type", requires = "get")]
+        type_it: bool,
+    },
+}
+
+/// Runs `claptap gutenberg`; returns a downloaded book to type, if asked for.
+fn gutenberg(command: Command, config: &config::Config) -> Result<Option<std::path::PathBuf>, String> {
+    let Command::Gutenberg {
+        query,
+        lang,
+        get,
+        type_it,
+    } = command;
+    let dir = config
+        .books_dir()
+        .ok_or("no folder to download to: set books_dir in config.toml")?;
+    if let Some(id) = get {
+        let path = gutenberg::download(id, &dir)?;
+        println!("{}", path.display());
+        return Ok(type_it.then_some(path));
+    }
+    let hits = gutenberg::search(&query.join(" "), lang.as_deref())?;
+    if hits.is_empty() {
+        println!("no books found");
+        return Ok(None);
+    }
+    for hit in &hits {
+        match hit.author.as_str() {
+            "" => println!("{:>7}  {}", hit.id, hit.title),
+            author => println!("{:>7}  {} — {author}", hit.id, hit.title),
+        }
+    }
+    println!(
+        "\nclaptap gutenberg --get <id> downloads one to {} (add --type to start typing it)",
+        settings::tilde(&dir)
+    );
+    Ok(None)
 }
 
 pub fn dirs() -> Option<ProjectDirs> {
@@ -103,6 +162,17 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let mut text_path = args.text.clone();
+    if let Some(command) = args.command {
+        match gutenberg(command, &config) {
+            Ok(Some(path)) => text_path = Some(path),
+            Ok(None) => return,
+            Err(e) => {
+                eprintln!("claptap: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     if let Some(n) = args.time {
         config.time = n;
     }
@@ -137,7 +207,7 @@ fn main() {
     app.config_path = config::path();
     app.history_path = history::path();
     app.books_path = books::path();
-    if let Some(path) = &args.text {
+    if let Some(path) = &text_path {
         match text::load(path) {
             Ok(source) => app.load_text(source),
             Err(e) => {
