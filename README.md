@@ -94,7 +94,7 @@ claptap --guide both --layout azerty   # keyboard + hands guide (--hands for sho
 | `c` | in normal mode, text mode: chapters (progress, stats), `enter` jumps to one |
 | `,` | in normal mode: settings (`↑↓`/`jk` move, `←→`/`hl`/`enter` change, saved at once) |
 | `?` | in normal mode: help |
-| `:` | in normal mode: command palette, every option and action by fuzzy search (`theme…` previews themes) |
+| `:` | in normal mode: command palette, every option and action by fuzzy search (`theme…` previews themes, `open book…`, `search gutenberg…`) |
 | `esc` / `q` | in normal mode: back to typing (`INSERT`) / quit |
 | `ctrl+c` | quit |
 

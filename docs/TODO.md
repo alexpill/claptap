@@ -187,7 +187,8 @@ Every option and action one fuzzy search away, like Monkeytype's command line or
       every settings field, restart, chapters, back to the start of the text, help, quit
 - [x] Sub-lists like Monkeytype: "theme…" opens the themes with live preview while moving,
       "word list…", "layout…"; esc goes back to the main list
-- [ ] Commands that take text: "open file…" (path, `tab` completes), "search Gutenberg…" (phase 2f)
+- [x] "open book…" lists the `.epub` / `.txt` files of `books_dir`; "search gutenberg…" (phase 2f)
+- [ ] "open file…": any path, `tab` completes
 - [x] Recently used commands first when the query is empty
   - For this run only; keep them in `state.json` once it exists (phase 2).
 - [x] Shown in the `?` help and the normal-mode hints; the option bar and settings screen stay
@@ -205,13 +206,14 @@ the network goes through the system's `curl` (`src/gutenberg.rs`), no HTTP/TLS c
   - File named after the title and id (`le-grand-meaulnes-5781.epub`); an existing file is kept.
   - The Nix package wraps `claptap` with curl on `PATH` (the system's curl wins).
 - [x] `books_dir` (config, settings screen): where books go; default the documents folder
-- [ ] In-app search, through the command palette (phase 2e): "search Gutenberg…" takes the
+- [x] In-app search, through the command palette (phase 2e): "search Gutenberg…" takes the
       query, `tab` cycles the language (all / en / fr / de / es / it / pt, default from `lang`),
       the results become the palette's list, `enter` downloads and starts typing the book
-  - Run curl on a thread and show "searching…" / "downloading…" so the UI never freezes;
-    esc cancels. Logic (query, results, selection) in `gutenberg.rs`, unit-tested.
-- [ ] Library screen: the `.epub` / `.txt` files in `books_dir` with their reading progress from
-      `books.json` (not started / 34% / done), open one; reachable from the search screen too
+  - curl runs on a thread, the palette shows "searching…" / "downloading…" and the UI never
+    freezes; esc drops the result. Tests hand results to `App::job_done`, never the network.
+- [x] Library: "open book…" in the palette lists the `.epub` / `.txt` files in `books_dir`
+- [ ] Reading progress in that list (not started / 34% / done) from `books.json`: needs the
+      text's key without loading every book (store the file path in `books.json` entries)
 - [ ] Sort results: most downloaded (`sort_order=downloads`), title, newest (`release_date`)
 - [ ] More results: OPDS pages of 25 (`start_index`), "load more" at the end of the list
 - [ ] Fallback when a book has no EPUB 3: `.epub.noimages`, then the plain text (`.txt.utf-8`)

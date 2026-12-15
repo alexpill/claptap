@@ -19,7 +19,9 @@ All notable changes to this project are documented here. The format follows
 
 - Command palette: `:` in normal mode, fuzzy search over every mode, length, setting and
   action (restart, chapters, help, quit); `theme…`, `layout…` and the like open their choices,
-  themes preview while you move; recent commands come first.
+  themes preview while you move; recent commands come first. `open book…` lists the books in
+  `books_dir`; `search gutenberg…` searches Project Gutenberg (`tab` picks the language) and
+  `enter` downloads a result and starts typing it, all without leaving the app.
 - Text mode (`--text <file>`): type a plain text file or an EPUB (chapters in reading order,
   named after the book's title) from the start; typographic quotes,
   `…`, dashes, non-breaking spaces and ligatures become what a keyboard types. `esc` ends the

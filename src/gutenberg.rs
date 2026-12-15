@@ -82,18 +82,18 @@ fn unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// A title without the language search results end it with: "Le grand Meaulnes (French)".
+pub fn bare_title(title: &str) -> &str {
+    let t = title.trim_end();
+    match t.strip_suffix(')').and_then(|t| t.rfind(" (").map(|i| (t, i))) {
+        Some((t, i)) if t[i + 2..].chars().all(char::is_alphabetic) => &t[..i],
+        _ => t,
+    }
+}
+
 /// File name for a book: its title in lowercase words joined by `-`, then its id.
 pub fn file_name(title: &str, id: u32) -> String {
-    // Search results end titles with the language, like "Le grand Meaulnes (French)".
-    let title = match title.trim_end().strip_suffix(')') {
-        Some(t)
-            if t.rfind(" (")
-                .is_some_and(|i| t[i + 2..].chars().all(char::is_alphabetic)) =>
-        {
-            &t[..t.rfind(" (").unwrap()]
-        }
-        _ => title,
-    };
+    let title = bare_title(title);
     let words: Vec<String> = title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -220,6 +220,16 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn bare_titles() {
+        assert_eq!(bare_title("Le grand Meaulnes (French)"), "Le grand Meaulnes");
+        assert_eq!(
+            bare_title("The wanderer (Le grand Meaulnes)"),
+            "The wanderer (Le grand Meaulnes)"
+        );
+        assert_eq!(bare_title("Plain"), "Plain");
     }
 
     #[test]

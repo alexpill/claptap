@@ -7,7 +7,10 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Paragraph};
 
-use crate::app::{App, ChapterView, Game, Item, Mode, PaletteView, Screen, SettingsView, Toggle};
+use crate::app::{
+    App, ChapterView, GUTENBERG_LANGS, Game, Item, Mode, PaletteList, PaletteView, Screen, SettingsView,
+    Toggle,
+};
 use crate::books::{self, Status};
 use crate::display::{self, BIG_HEIGHT, Caret};
 use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
@@ -113,8 +116,16 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 ("esc", "back"),
             ],
         }
-    } else if app.palette.is_some() {
-        &[("↑↓", "move"), ("enter", "run"), ("esc", "back")]
+    } else if let Some(view) = &app.palette {
+        match view.list {
+            PaletteList::Gutenberg(_) => &[
+                ("tab", "language"),
+                ("↑↓", "move"),
+                ("enter", "search / download"),
+                ("esc", "back"),
+            ],
+            _ => &[("↑↓", "move"), ("enter", "run"), ("esc", "back")],
+        }
     } else if app.chapters.is_some() {
         &[
             (if vim { "↑↓ jk" } else { "↑↓" }, "move"),
@@ -198,9 +209,14 @@ fn draw_palette(f: &mut Frame, app: &App, view: &PaletteView, area: Rect) {
         width,
         height,
     };
-    let title = match view.list {
-        Some(field) => format!("{}…", field.key()),
-        None => "commands".into(),
+    let title = match &view.list {
+        PaletteList::Main => "commands".into(),
+        PaletteList::Choices(field) => format!("{}…", field.key()),
+        PaletteList::Books => "open book".into(),
+        PaletteList::Gutenberg(search) => match GUTENBERG_LANGS[search.lang] {
+            "" => "project gutenberg · any language".into(),
+            lang => format!("project gutenberg · {lang}"),
+        },
     };
     let block = panel(t, &title)
         .border_style(Style::new().fg(t.normal))
@@ -208,7 +224,7 @@ fn draw_palette(f: &mut Frame, app: &App, view: &PaletteView, area: Rect) {
     let inner = block.inner(rect);
     f.render_widget(ratatui::widgets::Clear, rect);
     f.render_widget(block, rect);
-    let [query, _, list] =
+    let [query, status, list] =
         Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
     let prompt = Line::from(vec![
         ":".fg(t.normal).bold(),
@@ -216,8 +232,12 @@ fn draw_palette(f: &mut Frame, app: &App, view: &PaletteView, area: Rect) {
         Span::styled(" ", Style::new().reversed()),
     ]);
     f.render_widget(Paragraph::new(prompt), query);
+    if let Some(text) = &view.status {
+        f.render_widget(Paragraph::new(text.clone().fg(t.dim)), status);
+    }
     let first = (view.cursor + 1).saturating_sub(list.height as usize);
     let lines: Vec<Line> = match matches.is_empty() {
+        true if view.list != PaletteList::Main => Vec::new(),
         true => vec![Line::from("no matching command".fg(t.dim))],
         false => matches
             .iter()
