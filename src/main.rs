@@ -6,6 +6,7 @@ mod epub;
 mod gutenberg;
 mod history;
 mod keyboard;
+mod palette;
 mod settings;
 mod stratagem;
 mod text;

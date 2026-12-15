@@ -186,7 +186,7 @@ pub fn tilde(p: &Path) -> String {
 }
 
 /// Values a choice field cycles through; `langs` are the available word lists.
-fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
+pub fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
     let numbers = |list: &[u64], current: u64| {
         let mut v = list.to_vec();
         if !v.contains(&current) {
@@ -240,29 +240,42 @@ pub fn cycle(c: &mut Config, f: Field, step: isize, langs: &[String]) -> bool {
         Some(i) => (i as isize + step).rem_euclid(list.len() as isize) as usize,
         None => 0,
     };
-    let v = &list[next];
-    match f {
-        Field::Mode => c.mode = *Mode::ALL.iter().find(|m| m.name() == v).unwrap(),
-        Field::Time => c.time = v.parse().unwrap(),
-        Field::Words => c.words = v.parse().unwrap(),
-        Field::Lang => c.lang = v.clone(),
-        Field::Punctuation => c.punctuation = v == "on",
-        Field::Numbers => c.numbers = v == "on",
-        Field::TextResume => c.text_resume = v == "on",
-        Field::Layout => c.layout = v.clone(),
-        Field::Guide => c.guide = *Guide::ALL.iter().find(|g| g.name() == v).unwrap(),
-        Field::VimMode => c.vim_mode = v == "on",
-        Field::Theme => c.theme = v.clone(),
-        Field::Colors => c.colors = *Colors::ALL.iter().find(|x| x.name() == v).unwrap(),
-        Field::WordsDir | Field::BooksDir => return false,
-        Field::LineWidth => c.line_width = v.parse().unwrap(),
-        Field::Lines => c.lines = v.parse().unwrap(),
-        Field::LineSpacing => c.line_spacing = v.parse().unwrap(),
-        Field::LiveStats => c.live_stats = v == "on",
-        Field::Caret => c.caret = *Caret::ALL.iter().find(|x| x.name() == v).unwrap(),
-        Field::BigDigits => c.big_digits = v == "on",
+    set(c, f, &list[next])
+}
+
+/// Sets a choice field to `v`, one of its `choices`. Returns false for text fields and
+/// values that don't parse (nothing changes then).
+pub fn set(c: &mut Config, f: Field, v: &str) -> bool {
+    fn pick<T: Copy>(all: &[T], name: impl Fn(T) -> &'static str, v: &str) -> Option<T> {
+        all.iter().copied().find(|x| name(*x) == v)
     }
-    true
+    let on = match v {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let done = match f {
+        Field::Mode => pick(&Mode::ALL, Mode::name, v).map(|x| c.mode = x),
+        Field::Time => v.parse().ok().map(|x| c.time = x),
+        Field::Words => v.parse().ok().map(|x| c.words = x),
+        Field::Lang => Some(v).map(|x| c.lang = x.to_string()),
+        Field::Punctuation => on.map(|x| c.punctuation = x),
+        Field::Numbers => on.map(|x| c.numbers = x),
+        Field::TextResume => on.map(|x| c.text_resume = x),
+        Field::Layout => Some(v).map(|x| c.layout = x.to_string()),
+        Field::Guide => pick(&Guide::ALL, Guide::name, v).map(|x| c.guide = x),
+        Field::VimMode => on.map(|x| c.vim_mode = x),
+        Field::Theme => Some(v).map(|x| c.theme = x.to_string()),
+        Field::Colors => pick(&Colors::ALL, Colors::name, v).map(|x| c.colors = x),
+        Field::WordsDir | Field::BooksDir => None,
+        Field::LineWidth => v.parse().ok().map(|x| c.line_width = x),
+        Field::Lines => v.parse().ok().map(|x| c.lines = x),
+        Field::LineSpacing => v.parse().ok().map(|x| c.line_spacing = x),
+        Field::LiveStats => on.map(|x| c.live_stats = x),
+        Field::Caret => pick(&Caret::ALL, Caret::name, v).map(|x| c.caret = x),
+        Field::BigDigits => on.map(|x| c.big_digits = x),
+    };
+    done.is_some()
 }
 
 /// The folder a text field holds, as set in the config (`None`: the default).

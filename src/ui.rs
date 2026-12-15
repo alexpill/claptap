@@ -7,7 +7,7 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Paragraph};
 
-use crate::app::{App, ChapterView, Game, Item, Mode, Screen, SettingsView, Toggle};
+use crate::app::{App, ChapterView, Game, Item, Mode, PaletteView, Screen, SettingsView, Toggle};
 use crate::books::{self, Status};
 use crate::display::{self, BIG_HEIGHT, Caret};
 use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
@@ -113,6 +113,8 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 ("esc", "back"),
             ],
         }
+    } else if app.palette.is_some() {
+        &[("↑↓", "move"), ("enter", "run"), ("esc", "back")]
     } else if app.chapters.is_some() {
         &[
             (if vim { "↑↓ jk" } else { "↑↓" }, "move"),
@@ -124,7 +126,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             (if vim { "←→ hl" } else { "←→" }, "move"),
             ("enter", "select"),
             (",", "settings"),
-            ("H", "keyboard"),
+            (":", "commands"),
             ("?", "help"),
             ("esc", "back"),
             ("q", "quit"),
@@ -172,9 +174,74 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
         },
     );
 
+    if let Some(view) = &app.palette {
+        draw_palette(f, app, view, body);
+    }
     if app.help {
         draw_help(f, t, f.area(), app.config.vim_mode);
     }
+}
+
+/// Rows of commands shown at once.
+const PALETTE_ROWS: usize = 12;
+
+/// Command palette under the top bar: the query line, then the matching commands.
+fn draw_palette(f: &mut Frame, app: &App, view: &PaletteView, area: Rect) {
+    let t = &app.theme;
+    let matches = app.palette_matches();
+    let width = area.width.saturating_sub(4).min(72);
+    let rows = matches.len().clamp(1, PALETTE_ROWS);
+    let height = (rows as u16 + 4).min(area.height);
+    let rect = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y,
+        width,
+        height,
+    };
+    let title = match view.list {
+        Some(field) => format!("{}…", field.key()),
+        None => "commands".into(),
+    };
+    let block = panel(t, &title)
+        .border_style(Style::new().fg(t.normal))
+        .padding(ratatui::widgets::Padding::horizontal(1));
+    let inner = block.inner(rect);
+    f.render_widget(ratatui::widgets::Clear, rect);
+    f.render_widget(block, rect);
+    let [query, _, list] =
+        Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+    let prompt = Line::from(vec![
+        ":".fg(t.normal).bold(),
+        view.query.clone().into(),
+        Span::styled(" ", Style::new().reversed()),
+    ]);
+    f.render_widget(Paragraph::new(prompt), query);
+    let first = (view.cursor + 1).saturating_sub(list.height as usize);
+    let lines: Vec<Line> = match matches.is_empty() {
+        true => vec![Line::from("no matching command".fg(t.dim))],
+        false => matches
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(list.height as usize)
+            .map(|(i, e)| {
+                let room = (list.width as usize).saturating_sub(e.label.chars().count() + 1);
+                let hint: String = e.hint.chars().take(room).collect();
+                let pad = room - hint.chars().count();
+                let line = Line::from(vec![
+                    e.label.clone().into(),
+                    " ".repeat(pad + 1).into(),
+                    hint.fg(t.dim),
+                ]);
+                if i == view.cursor {
+                    line.patch_style(t.on(t.normal))
+                } else {
+                    line
+                }
+            })
+            .collect(),
+    };
+    f.render_widget(Paragraph::new(lines), list);
 }
 
 const HELP: &[(&str, &[(&str, &str)])] = &[
@@ -196,6 +263,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("H", "guide: off, both, keyboard, hands"),
             ("0", "text mode: back to the start of the text"),
             ("c", "text mode: chapters, jump to one"),
+            (":", "command palette: every option and action, fuzzy search"),
             (",", "settings (saved to config.toml)"),
             ("?", "this help"),
             ("esc", "back to typing"),
@@ -228,7 +296,6 @@ fn draw_help(f: &mut Frame, t: &Theme, area: Rect, vim: bool) {
     f.render_widget(Paragraph::new(lines).block(block), rect);
 }
 
-/// Settings list by group, the selected row highlighted, its description and the file below.
 /// `4m`, `1h05` from seconds.
 fn short_duration(secs: f64) -> String {
     let m = (secs / 60.0).round() as u64;
@@ -297,6 +364,7 @@ fn draw_chapters(f: &mut Frame, app: &App, view: &ChapterView, area: Rect) {
     f.render_widget(Paragraph::new(lines).block(block), rect);
 }
 
+/// Settings list by group, the selected row highlighted, its description and the file below.
 fn draw_settings(f: &mut Frame, app: &App, view: &SettingsView, area: Rect) {
     let t = &app.theme;
     let mut lines = Vec::new();
