@@ -42,7 +42,7 @@ impl Source {
 /// FNV-1a over the words, stable across Rust versions and platforms (unlike `DefaultHasher`).
 fn key(words: &[String]) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in words.iter().flat_map(|w| w.bytes().chain([b' '])) {
+    for byte in words.iter().flat_map(|w| w.bytes().chain(*b" ")) {
         h = (h ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
     }
     format!("{h:016x}")
