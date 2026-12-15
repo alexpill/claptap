@@ -334,7 +334,7 @@ the display settings below give the same comfort.
 Nix is the first-class package, but few people use it: claptap must be just as easy to install
 and run with plain Rust tooling or a downloaded binary, on Linux, macOS and Windows.
 
-- [ ] CI runs `cargo test` (and clippy) on macOS and Windows too, not only Linux: today only
+- [x] CI runs `cargo test` (and clippy) on macOS and Windows too, not only Linux: today only
       the release job builds there, so a platform bug shows up at release time
 - [ ] Publish to crates.io so `cargo install claptap` works (item above), and `cargo binstall`
       picks the release binaries (`[package.metadata.binstall]`)
