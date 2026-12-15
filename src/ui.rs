@@ -420,7 +420,8 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
     let title = if test.started() { "typing" } else { "start typing" };
     let block = panel(t, title).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
-    let (lines, (cursor_line, cursor_col)) = word_lines(t, c.caret, test, width as usize);
+    let (lines, (cursor_line, cursor_col)) =
+        word_lines(t, c.caret, test, width as usize, &app.paragraph_breaks());
     let first = display::first_visible(cursor_line, lines.len(), visible);
     let mut shown = Vec::new();
     for line in lines.into_iter().skip(first).take(visible) {
@@ -490,6 +491,7 @@ fn word_lines(
     style_choice: Caret,
     test: &Test,
     width: usize,
+    breaks: &[usize],
 ) -> (Vec<Line<'static>>, (usize, usize)) {
     let current = test.typed.len() - 1;
     let typed_chars =
@@ -500,7 +502,7 @@ fn word_lines(
         .enumerate()
         .map(|(i, w)| w.chars().count().max(typed_chars(i).len()))
         .collect();
-    let ranges = display::wrap(&lens, width);
+    let ranges = display::wrap(&lens, width, breaks);
     let cursor_line = display::line_of(&ranges, current);
     let cursor_col = ranges[cursor_line]
         .clone()

@@ -134,7 +134,7 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 - [x] `--text <file.txt>`: type a plain text file from the start, paragraph by paragraph
   - `src/text.rs`; `text` mode (only in the option bar with `--text`), fed by chunks, ends at the
     last word or on Esc; saved with `mode = "text"` and the file name as `language`.
-- [ ] Paragraph breaks shown in the words view (today a paragraph break looks like a space)
+- [x] Paragraph breaks shown in the words view: each paragraph starts a new line (`display::wrap` breaks)
 - [x] Text normalization (pure, unit-tested): curly quotes → straight, `…` → `...`, dashes,
       non-breaking spaces, ligatures; French `« mot »` glued to `"mot"`. Accents stay.
 - [ ] Option to keep typographic characters as they are (`’`, `«`, `—`...)
@@ -147,7 +147,7 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
       titles; needs a zip crate (`zip` with deflate only) and a small hand-written tag stripper
   - `src/epub.rs`; `zip` with only the zlib-rs inflater. Named after `dc:title`, non-linear spine
     items (covers, notes) skipped. Checked on Gutenberg EPUBs (no markup left).
-- [ ] Skip the Project Gutenberg license header and footer (`*** START OF` / `*** END OF` markers)
+- [x] Skip the Project Gutenberg license header and footer (`*** START OF` / `*** END OF` markers)
 - [ ] Stats per chapter: wpm, accuracy, time spent, saved to history with `mode = "book"`,
       `lang = <book title>` and an optional `chapter` field
 - [ ] Book screen: chapter list with progress (done / current / not started) and per-chapter stats,

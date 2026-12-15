@@ -33,12 +33,12 @@ impl Caret {
 
 /// Splits words of the given lengths into lines of at most `width` columns, each word followed
 /// by a space. Returns the word indices on each line; a word longer than `width` gets a line
-/// of its own.
-pub fn wrap(lens: &[usize], width: usize) -> Vec<Range<usize>> {
+/// of its own, and each word in `breaks` (sorted, a paragraph start) starts a new line.
+pub fn wrap(lens: &[usize], width: usize, breaks: &[usize]) -> Vec<Range<usize>> {
     let mut lines = Vec::new();
     let (mut start, mut col) = (0, 0);
     for (i, len) in lens.iter().enumerate() {
-        if col > 0 && col + len > width {
+        if col > 0 && (col + len > width || breaks.binary_search(&i).is_ok()) {
             lines.push(start..i);
             (start, col) = (i, 0);
         }
@@ -125,17 +125,19 @@ mod tests {
     #[test]
     fn wrap_fills_lines_up_to_width() {
         // "abc de fghi" is 11 columns: with width 10, "fghi" goes to the next line.
-        assert_eq!(wrap(&[3, 2, 4, 1], 10), vec![0..2, 2..4]);
+        assert_eq!(wrap(&[3, 2, 4, 1], 10, &[]), vec![0..2, 2..4]);
         // A word ending exactly at the width fits; its space may overflow.
-        assert_eq!(wrap(&[4, 5], 10), vec![0..2]);
+        assert_eq!(wrap(&[4, 5], 10, &[]), vec![0..2]);
         // A word wider than the line gets a line of its own.
-        assert_eq!(wrap(&[2, 12, 2], 10), vec![0..1, 1..2, 2..3]);
-        assert_eq!(wrap(&[], 10), vec![0..0]);
+        assert_eq!(wrap(&[2, 12, 2], 10, &[]), vec![0..1, 1..2, 2..3]);
+        assert_eq!(wrap(&[], 10, &[]), vec![0..0]);
+        // Paragraph starts begin a line; a break on the first word or past the end changes nothing.
+        assert_eq!(wrap(&[1, 1, 1, 1], 10, &[0, 2, 9]), vec![0..2, 2..4]);
     }
 
     #[test]
     fn cursor_line_and_window() {
-        let lines = wrap(&[3; 12], 8); // two words per line, six lines
+        let lines = wrap(&[3; 12], 8, &[]); // two words per line, six lines
         assert_eq!(lines.len(), 6);
         assert_eq!(line_of(&lines, 0), 0);
         assert_eq!(line_of(&lines, 5), 2);

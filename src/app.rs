@@ -344,6 +344,20 @@ impl App {
         Some(self.text_start + done)
     }
 
+    /// Words of the running test that start a paragraph of the text (none outside text mode).
+    pub fn paragraph_breaks(&self) -> Vec<usize> {
+        let (Mode::Text, Some(source), Game::Typing(test)) = (self.mode, &self.text, &self.game) else {
+            return Vec::new();
+        };
+        let end = self.text_start + test.words.len();
+        source
+            .paragraphs
+            .iter()
+            .filter(|&&p| p > self.text_start && p < end)
+            .map(|p| p - self.text_start)
+            .collect()
+    }
+
     /// Saves how far a running text session got, when `text_resume` is on: for quitting mid-text.
     pub fn save_text_progress(&mut self) {
         if self.game.started()
@@ -853,8 +867,14 @@ mod tests {
         app.history_path = Some(path.clone());
         assert!(!app.menu_items().contains(&Item::Mode(Mode::Text)));
         let words: Vec<String> = (0..250).map(|i| format!("w{i}")).collect();
-        app.load_text(text::Source::new("book".into(), words.clone()));
+        let paragraphs = vec![words[..120].to_vec(), words[120..].to_vec()];
+        app.load_text(text::Source::from_paragraphs("book".into(), paragraphs));
         assert_eq!(app.mode, Mode::Text);
+        assert_eq!(
+            app.paragraph_breaks(),
+            Vec::<usize>::new(),
+            "120 isn't loaded yet"
+        );
         assert!(app.menu_items().contains(&Item::Mode(Mode::Text)));
         let current = |app: &App| match &app.game {
             Game::Typing(t) => (t.words.clone(), t.typed.len()),
@@ -872,6 +892,7 @@ mod tests {
         }
         assert!(matches!(app.screen, Screen::Results(_)));
         assert_eq!(current(&app).0, words);
+        assert_eq!(app.paragraph_breaks(), vec![120]);
         // Switching mode and back starts over; esc ends a started text early and saves it.
         app.select(Item::Mode(Mode::Zen));
         app.select(Item::Mode(Mode::Text));

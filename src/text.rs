@@ -8,17 +8,34 @@ use std::path::Path;
 pub struct Source {
     /// Shown in the top bar and saved as the record's language: the file name without extension.
     pub name: String,
-    // shortcut: paragraphs are flattened, so a paragraph break looks like a space; keep their
-    // start indexes and break lines in the words view when book mode needs it.
     pub words: Vec<String>,
+    /// Index of each paragraph's first word, in order (0 first).
+    pub paragraphs: Vec<usize>,
     /// Hash of the words, the key for the saved reading position.
     pub key: String,
 }
 
 impl Source {
+    /// A text in one paragraph.
+    #[cfg(test)]
     pub fn new(name: String, words: Vec<String>) -> Self {
+        Source::from_paragraphs(name, vec![words])
+    }
+
+    pub fn from_paragraphs(name: String, paragraphs: Vec<Vec<String>>) -> Self {
+        let mut starts = Vec::with_capacity(paragraphs.len());
+        let mut words = Vec::new();
+        for p in paragraphs.into_iter().filter(|p| !p.is_empty()) {
+            starts.push(words.len());
+            words.extend(p);
+        }
         let key = key(&words);
-        Source { name, words, key }
+        Source {
+            name,
+            words,
+            paragraphs: starts,
+            key,
+        }
     }
 }
 
@@ -44,11 +61,27 @@ pub fn load(path: &Path) -> Result<Source, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         (stem, text)
     };
-    let words: Vec<String> = paragraphs(&normalize(&text)).into_iter().flatten().collect();
-    if words.is_empty() {
+    let source = Source::from_paragraphs(name, paragraphs(strip_gutenberg(&normalize(&text))));
+    if source.words.is_empty() {
         return Err(format!("{}: no text to type", path.display()));
     }
-    Ok(Source::new(name, words))
+    Ok(source)
+}
+
+/// The book between Project Gutenberg's `*** START OF ...` and `*** END OF ...` lines, without
+/// the license around it; the whole text when there are no such lines.
+pub fn strip_gutenberg(text: &str) -> &str {
+    let marker = |text: &str, prefix: &str| {
+        let mut at = 0;
+        text.split_inclusive('\n').find_map(|line| {
+            let start = at;
+            at += line.len();
+            let t = line.trim_start();
+            (t.starts_with(prefix) && t.to_ascii_uppercase().contains("GUTENBERG")).then_some((start, at))
+        })
+    };
+    let text = marker(text, "*** START OF").map_or(text, |(_, end)| &text[end..]);
+    marker(text, "*** END OF").map_or(text, |(start, _)| &text[..start])
 }
 
 /// Typographic characters replaced by what a keyboard types: straight quotes, `...`, `-`,
@@ -160,6 +193,31 @@ mod tests {
         );
         // Already glued quotes are left as they are.
         assert_eq!(paragraphs("\"a b\" c")[0], ["\"a", "b\"", "c"]);
+    }
+
+    #[test]
+    fn gutenberg_license_is_skipped() {
+        let text = "The Project Gutenberg eBook of X\nlicense\n*** START OF THE PROJECT GUTENBERG EBOOK X ***\n\nChapter 1\n\nText.\n\n*** END OF THE PROJECT GUTENBERG EBOOK X ***\nmore license\n";
+        assert_eq!(strip_gutenberg(text), "\nChapter 1\n\nText.\n\n");
+        // Other `***` lines (scene breaks) are not markers.
+        assert_eq!(
+            strip_gutenberg("a\n*** START OF act two\nb"),
+            "a\n*** START OF act two\nb"
+        );
+    }
+
+    #[test]
+    fn paragraph_starts() {
+        let s = Source::from_paragraphs(
+            "x".into(),
+            vec![vec!["a".into(), "b".into()], vec![], vec!["c".into()]],
+        );
+        assert_eq!((s.words.len(), s.paragraphs.clone()), (3, vec![0, 2]));
+        assert_eq!(
+            s.key,
+            Source::new("y".into(), s.words.clone()).key,
+            "key ignores paragraphs"
+        );
     }
 
     #[test]
