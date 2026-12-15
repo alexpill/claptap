@@ -329,6 +329,26 @@ the display settings below give the same comfort.
 - [ ] nixpkgs PR (`pkgs/by-name/cl/claptap`)
 - [ ] Other packaging once there are users: AUR, Homebrew tap
 
+### Without Nix (most users)
+
+Nix is the first-class package, but few people use it: claptap must be just as easy to install
+and run with plain Rust tooling or a downloaded binary, on Linux, macOS and Windows.
+
+- [ ] CI runs `cargo test` (and clippy) on macOS and Windows too, not only Linux: today only
+      the release job builds there, so a platform bug shows up at release time
+- [ ] Publish to crates.io so `cargo install claptap` works (item above), and `cargo binstall`
+      picks the release binaries (`[package.metadata.binstall]`)
+- [ ] README install section: binaries and `cargo install` first, Nix after; one line per OS on
+      runtime needs (`claptap gutenberg` uses `curl`: built into macOS and Windows 10+, a package
+      on minimal Linux)
+- [ ] Release binaries checked by hand once per platform (first run, config and data paths,
+      bar caret, colors) before announcing a release
+- [ ] Windows: config and data under `%APPDATA%`, keys (ctrl+backspace, alt) and the caret in
+      Windows Terminal; fix or document what differs
+- [ ] Scoop manifest (Windows) alongside Homebrew and AUR once there are users
+- [ ] Never require Nix in docs, scripts or CI for contributors (AGENTS.md rule), except the
+      flake's own checks
+
 ## Phase 8 — Polish
 
 - [x] **(v0.1)** Small terminal fallback (message with the minimum size when too small), resize during a test
