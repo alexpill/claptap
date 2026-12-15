@@ -23,7 +23,9 @@ All notable changes to this project are documented here. The format follows
   session; saved as `mode = "text"` with the file name as `language`. The next run on the same
   text resumes where you stopped (`books.json` next to the history, `text_resume = false` to turn
   it off, `0` in normal mode to go back to the start). Each paragraph starts a new line, and a
-  Project Gutenberg book's license header and footer are skipped.
+  Project Gutenberg book's license header and footer are skipped. EPUB chapters: `c` in normal
+  mode lists them with your progress and per-chapter stats (wpm, accuracy, time) and jumps to
+  one; history records get an optional `chapter` field.
 - Zen mode (`--zen`, `zen` in the option bar, `mode = "zen"`): type freely, no words to
   copy, `esc` ends the test and shows the results. Saved as `mode = "zen"`.
 - Word lists for German, Spanish, Italian and Portuguese (200, 1k and 10k words).

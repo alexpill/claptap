@@ -4,7 +4,14 @@
 use std::io::Read;
 use std::path::Path;
 
-/// A book's title (from its metadata) and its text, paragraphs separated by blank lines.
+/// Marks a chapter heading in `Book::text`: `CHAPTER` before its title, `TITLE_END` after.
+pub const CHAPTER: char = '\u{1}';
+pub const TITLE_END: char = '\u{2}';
+/// Headings that start a chapter.
+const CHAPTER_HEADINGS: &[&str] = &["h1", "h2"];
+
+/// A book's title (from its metadata) and its text, paragraphs separated by blank lines;
+/// each chapter starts with `CHAPTER`, its title, then `TITLE_END` (the title is also text).
 #[derive(Debug)]
 pub struct Book {
     pub title: Option<String>,
@@ -30,9 +37,17 @@ pub fn load(path: &Path) -> Result<Book, String> {
     let opf = read(&opf_path)?;
     let (title, hrefs) = spine(&opf);
     let mut text = String::new();
-    for href in hrefs {
-        let doc = read(&resolve(&opf_path, &href))?;
-        text.push_str(&html_to_text(&doc));
+    let docs: Vec<String> = hrefs
+        .iter()
+        .map(|href| read(&resolve(&opf_path, href)).map(|d| html_to_text(&d)))
+        .collect::<Result<_, _>>()?;
+    // Without chapter headings anywhere, each document of the spine is a chapter.
+    let untitled = !docs.iter().any(|d| d.contains(CHAPTER));
+    for doc in docs {
+        if untitled {
+            text.extend([CHAPTER, TITLE_END]);
+        }
+        text.push_str(&doc);
         text.push_str("\n\n");
     }
     Ok(Book { title, text })
@@ -197,6 +212,9 @@ pub fn html_to_text(html: &str) -> String {
         if BLOCKS.contains(&name.as_str()) {
             out.push_str("\n\n");
         }
+        if CHAPTER_HEADINGS.contains(&name.as_str()) && !self_closing {
+            out.push(if closing { TITLE_END } else { CHAPTER });
+        }
     }
     push_text(&mut out, rest);
     out
@@ -270,7 +288,7 @@ mod tests {
             <p>It was a <em>dark</em>
             and stormy night&hellip;</p><p>Tom &amp; Jerry&#x2019;s<br/>end</p>
             <script type="x">var x = "<p>";</script></body></html>"#;
-        let paragraphs = crate::text::paragraphs(&html_to_text(html));
+        let paragraphs = crate::text::paragraphs(&html_to_text(html).replace([CHAPTER, TITLE_END], ""));
         assert_eq!(
             paragraphs,
             vec![
@@ -350,8 +368,14 @@ mod tests {
         );
         let book = load(&path).unwrap();
         assert_eq!(book.title.as_deref(), Some("Book"));
-        let words: Vec<String> = crate::text::paragraphs(&book.text).concat();
+        let words: Vec<String> =
+            crate::text::paragraphs(&book.text.replace([CHAPTER, TITLE_END], "")).concat();
         assert_eq!(words, ["One", "First.", "Second."]);
+        assert_eq!(
+            book.text.matches(CHAPTER).count(),
+            1,
+            "the h1 is the only chapter mark"
+        );
         std::fs::write(dir.join("bad.epub"), "not a zip").unwrap();
         assert!(load(&dir.join("bad.epub")).unwrap_err().contains("not an EPUB"));
         std::fs::remove_dir_all(&dir).unwrap();

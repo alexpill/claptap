@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::history::Record;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     /// File name when last read, to tell entries apart by hand.
@@ -51,9 +53,101 @@ pub fn save(path: &Path, key: &str, entry: Entry) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
+/// Sessions of one chapter, from the history.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChapterStats {
+    pub sessions: usize,
+    /// Averages weighted by session length.
+    pub wpm: f64,
+    pub accuracy: f64,
+    pub seconds: f64,
+}
+
+/// Stats per chapter of book `name` (text mode records), for `chapters` chapters.
+pub fn chapter_stats(records: &[Record], name: &str, chapters: usize) -> Vec<ChapterStats> {
+    let mut out = vec![ChapterStats::default(); chapters];
+    for r in records.iter().filter(|r| r.mode == "text" && r.language == name) {
+        let Some(s) = r.chapter.and_then(|c| out.get_mut(c)) else {
+            continue;
+        };
+        let total = s.seconds + r.duration;
+        if total > 0.0 {
+            s.wpm = (s.wpm * s.seconds + r.wpm * r.duration) / total;
+            s.accuracy = (s.accuracy * s.seconds + r.accuracy * r.duration) / total;
+        }
+        s.sessions += 1;
+        s.seconds = total;
+    }
+    out
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Status {
+    Done,
+    /// Percent of the chapter typed.
+    Current(usize),
+    NotStarted,
+}
+
+/// Where a chapter of words `range` stands when the reading position is `position`.
+pub fn status(range: std::ops::Range<usize>, position: usize) -> Status {
+    if position >= range.end {
+        Status::Done
+    } else if position >= range.start {
+        Status::Current((position - range.start) * 100 / range.len().max(1))
+    } else {
+        Status::NotStarted
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn record(language: &str, chapter: Option<usize>, wpm: f64, duration: f64) -> Record {
+        Record {
+            timestamp: 0,
+            mode: "text".into(),
+            mode_value: 0,
+            language: language.into(),
+            wpm,
+            raw: wpm,
+            accuracy: 90.0,
+            consistency: 0.0,
+            correct_chars: 0,
+            incorrect_chars: 0,
+            duration,
+            punctuation: false,
+            numbers: false,
+            chapter,
+        }
+    }
+
+    #[test]
+    fn stats_by_chapter() {
+        let records = [
+            record("book", Some(1), 60.0, 10.0),
+            record("book", Some(1), 90.0, 20.0),
+            record("book", None, 10.0, 10.0),
+            record("other", Some(1), 10.0, 10.0),
+            record("book", Some(9), 10.0, 10.0),
+        ];
+        let stats = chapter_stats(&records, "book", 3);
+        assert_eq!(stats[0], ChapterStats::default());
+        assert_eq!(
+            (stats[1].sessions, stats[1].wpm, stats[1].seconds),
+            (2, 80.0, 30.0)
+        );
+        assert_eq!(stats[1].accuracy, 90.0);
+    }
+
+    #[test]
+    fn chapter_status() {
+        assert_eq!(status(10..20, 20), Status::Done);
+        assert_eq!(status(10..20, 15), Status::Current(50));
+        assert_eq!(status(10..20, 10), Status::Current(0));
+        assert_eq!(status(10..20, 3), Status::NotStarted);
+    }
 
     #[test]
     fn save_and_resume() {

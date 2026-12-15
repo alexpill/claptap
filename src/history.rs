@@ -30,6 +30,11 @@ pub struct Record {
     pub punctuation: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub numbers: bool,
+    /// Text mode: the chapter (index from 0) the session started in, for books with chapters.
+    // shortcut: a session running over several chapters counts for the first; split records by
+    // chapter if per-chapter stats need to be exact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chapter: Option<usize>,
 }
 
 fn is_false(b: &bool) -> bool {

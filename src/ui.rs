@@ -7,7 +7,8 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Paragraph};
 
-use crate::app::{App, Game, Item, Mode, Screen, SettingsView, Toggle};
+use crate::app::{App, ChapterView, Game, Item, Mode, Screen, SettingsView, Toggle};
+use crate::books::{self, Status};
 use crate::display::{self, BIG_HEIGHT, Caret};
 use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
 use crate::settings;
@@ -68,7 +69,11 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     }
     if let (Mode::Text, Some(source)) = (app.mode, &app.text) {
         let done = app.text_position().unwrap_or(0) * 100 / source.words.len().max(1);
-        mode = format!("{mode} · {} · {done}%", source.name);
+        mode = format!("{mode} · {}", source.name);
+        if let (true, Some(c)) = (app.has_chapters(), app.current_chapter()) {
+            mode = format!("{mode} · ch {}/{}", c + 1, source.chapters.len());
+        }
+        mode = format!("{mode} · {done}%");
     }
     if app.mode.has_words() {
         mode = format!("{mode} · {}", app.lang);
@@ -82,6 +87,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
 
     match (&app.screen, &app.game) {
         _ if app.settings.is_some() => draw_settings(f, app, app.settings.as_ref().unwrap(), body),
+        _ if app.chapters.is_some() => draw_chapters(f, app, app.chapters.as_ref().unwrap(), body),
         (Screen::Playing, Game::Typing(test)) => match app.layout {
             i if app.guide != Guide::Off && body.height >= KEYBOARD_HEIGHT + words_panel_height(app) + 2 => {
                 let [words, keys] =
@@ -107,6 +113,12 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 ("esc", "back"),
             ],
         }
+    } else if app.chapters.is_some() {
+        &[
+            (if vim { "↑↓ jk" } else { "↑↓" }, "move"),
+            ("enter", "type from this chapter"),
+            ("esc", "back"),
+        ]
     } else if app.menu.is_some() {
         &[
             (if vim { "←→ hl" } else { "←→" }, "move"),
@@ -183,6 +195,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("enter / space", "pick the option"),
             ("H", "guide: off, both, keyboard, hands"),
             ("0", "text mode: back to the start of the text"),
+            ("c", "text mode: chapters, jump to one"),
             (",", "settings (saved to config.toml)"),
             ("?", "this help"),
             ("esc", "back to typing"),
@@ -216,6 +229,74 @@ fn draw_help(f: &mut Frame, t: &Theme, area: Rect, vim: bool) {
 }
 
 /// Settings list by group, the selected row highlighted, its description and the file below.
+/// `4m`, `1h05` from seconds.
+fn short_duration(secs: f64) -> String {
+    let m = (secs / 60.0).round() as u64;
+    if m < 60 {
+        format!("{m}m")
+    } else {
+        format!("{}h{:02}", m / 60, m % 60)
+    }
+}
+
+/// Chapter list of the book in text mode: progress, words and stats from the history.
+fn draw_chapters(f: &mut Frame, app: &App, view: &ChapterView, area: Rect) {
+    let t = &app.theme;
+    let Some(source) = &app.text else { return };
+    let position = app.text_position().unwrap_or(app.text_start);
+    let width = area.width.saturating_sub(4).min(100);
+    // Title column: what's left after the marker and the stats columns.
+    const STATS: usize = 40;
+    let title_width = (width as usize).saturating_sub(4 + STATS).max(10);
+    let mut lines = vec![Line::from(
+        format!(
+            "    {:<title_width$} {:>7} {:>5} {:>5} {:>5} {:>6}",
+            "chapter", "words", "runs", "wpm", "acc", "time"
+        )
+        .fg(t.dim),
+    )];
+    for (i, chapter) in source.chapters.iter().enumerate() {
+        let range = source.chapter_words(i);
+        let words = range.len();
+        let (mark, mark_style) = match books::status(range, position) {
+            Status::Done => ("✓".to_string(), Style::new().fg(t.accent)),
+            Status::Current(pct) => (format!("{pct:>2}%"), Style::new().fg(t.normal).bold()),
+            Status::NotStarted => (String::new(), Style::new()),
+        };
+        let title: String = chapter.title.chars().take(title_width).collect();
+        let s = &view.stats[i];
+        let stats = match s.sessions {
+            0 => format!("{words:>7} {:>5} {:>5} {:>5} {:>6}", "", "", "", ""),
+            n => format!(
+                "{words:>7} {n:>5} {:>5.0} {:>4.0}% {:>6}",
+                s.wpm,
+                s.accuracy,
+                short_duration(s.seconds)
+            ),
+        };
+        let row = vec![
+            Span::styled(format!("{mark:>3} "), mark_style),
+            format!("{title:<title_width$}").into(),
+            format!(" {stats}").fg(t.dim),
+        ];
+        let mut line = Line::from(row);
+        if i == view.cursor {
+            line = line.patch_style(t.on(t.normal));
+        }
+        lines.push(line);
+    }
+    let height = (lines.len() as u16 + 2).min(area.height);
+    let rect = centered(area, width + 4, height);
+    let title = format!("{} · {} chapters", source.name, source.chapters.len());
+    let block = panel(t, &title).padding(ratatui::widgets::Padding::horizontal(1));
+    let inner = block.inner(rect);
+    // Keep the header, scroll the chapters so the cursor stays visible.
+    let room = (inner.height as usize).saturating_sub(1).max(1);
+    let first = (view.cursor + 1).saturating_sub(room);
+    lines.drain(1..1 + first);
+    f.render_widget(Paragraph::new(lines).block(block), rect);
+}
+
 fn draw_settings(f: &mut Frame, app: &App, view: &SettingsView, area: Rect) {
     let t = &app.theme;
     let mut lines = Vec::new();

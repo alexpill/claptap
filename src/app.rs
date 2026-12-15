@@ -134,6 +134,8 @@ pub struct App {
     pub theme: Theme,
     /// Settings screen open (`,` in normal mode).
     pub settings: Option<SettingsView>,
+    /// Chapter screen open.
+    pub chapters: Option<ChapterView>,
     /// Startup values (config file + flags); the settings screen edits and saves them.
     /// Also the lengths used when switching mode, and `vim_mode`.
     pub config: Config,
@@ -150,6 +152,13 @@ pub struct App {
     words_dir: Option<PathBuf>,
     langs: Vec<String>,
     list: Vec<String>,
+}
+
+/// Chapter screen (`c` in normal mode, text mode with chapters).
+pub struct ChapterView {
+    pub cursor: usize,
+    /// From the history, read when the screen opens.
+    pub stats: Vec<books::ChapterStats>,
 }
 
 pub struct SettingsView {
@@ -188,6 +197,7 @@ impl App {
             help: false,
             theme: config.theme()?,
             settings: None,
+            chapters: None,
             config: config.clone(),
             config_path: None,
             config_read_only: false,
@@ -344,6 +354,55 @@ impl App {
         Some(self.text_start + done)
     }
 
+    /// Text mode on a book with more than one chapter.
+    pub fn has_chapters(&self) -> bool {
+        self.mode == Mode::Text && self.text.as_ref().is_some_and(|s| s.chapters.len() > 1)
+    }
+
+    /// The chapter being typed, from 0, in text mode.
+    pub fn current_chapter(&self) -> Option<usize> {
+        Some(self.text.as_ref()?.chapter_at(self.text_position()?))
+    }
+
+    fn open_chapters(&mut self) {
+        let Some(source) = &self.text else { return };
+        let records = match &self.history_path {
+            Some(path) => history::read_from(path).map(|(r, _)| r).unwrap_or_default(),
+            None => Vec::new(),
+        };
+        self.chapters = Some(ChapterView {
+            cursor: self.current_chapter().unwrap_or(0),
+            stats: books::chapter_stats(&records, &source.name, source.chapters.len()),
+        });
+    }
+
+    fn chapters_key(&mut self, key: KeyEvent) {
+        let (Some(view), Some(source)) = (&mut self.chapters, &self.text) else {
+            return;
+        };
+        let last = source.chapters.len() - 1;
+        let vim = self.config.vim_mode;
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('c') | KeyCode::Char('q') => self.chapters = None,
+            KeyCode::Down => view.cursor = (view.cursor + 1).min(last),
+            KeyCode::Up => view.cursor = view.cursor.saturating_sub(1),
+            KeyCode::Char('j') if vim => view.cursor = (view.cursor + 1).min(last),
+            KeyCode::Char('k') if vim => view.cursor = view.cursor.saturating_sub(1),
+            KeyCode::Char('g') => view.cursor = 0,
+            KeyCode::Char('G') => view.cursor = last,
+            KeyCode::Enter => {
+                // Jump: the next session starts at this chapter, saved like any position.
+                let start = source.chapters[view.cursor].start;
+                self.chapters = None;
+                self.menu = None;
+                self.text_next = Some(start);
+                self.store_text_position(start);
+                self.restart();
+            }
+            _ => {}
+        }
+    }
+
     /// Words of the running test that start a paragraph of the text (none outside text mode).
     pub fn paragraph_breaks(&self) -> Vec<usize> {
         let (Mode::Text, Some(source), Game::Typing(test)) = (self.mode, &self.text, &self.game) else {
@@ -389,6 +448,7 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('H') => self.guide = self.guide.next(),
+            KeyCode::Char('c') if self.has_chapters() => self.open_chapters(),
             KeyCode::Char('0') if self.mode == Mode::Text => {
                 self.text_next = Some(0);
                 self.store_text_position(0);
@@ -549,6 +609,10 @@ impl App {
             self.settings_key(key);
             return false;
         }
+        if self.chapters.is_some() {
+            self.chapters_key(key);
+            return false;
+        }
         if let Some(cursor) = self.menu {
             return self.menu_key(key, cursor);
         }
@@ -637,6 +701,7 @@ impl App {
             duration: 0.0,
             punctuation: false,
             numbers: false,
+            chapter: None,
         };
         self.screen = match &self.game {
             Game::Typing(test) => {
@@ -653,7 +718,11 @@ impl App {
                         record.punctuation = self.extras.punctuation;
                         record.numbers = self.extras.numbers;
                     }
-                    (Mode::Text, Some(source)) => record.language = source.name.clone(),
+                    (Mode::Text, Some(source)) => {
+                        record.language = source.name.clone();
+                        record.chapter =
+                            (source.chapters.len() > 1).then(|| source.chapter_at(self.text_start));
+                    }
                     _ => record.language = String::new(),
                 }
                 Screen::Results(s)
@@ -976,6 +1045,57 @@ mod tests {
         app.books_path = Some(dir.join("books.json"));
         app.config.text_resume = false;
         app
+    }
+
+    #[test]
+    fn chapters_screen_jumps_and_records_the_chapter() {
+        let dir = std::env::temp_dir().join(format!("claptap-chapters-{}", std::process::id()));
+        let mut app = app(Mode::Time, 30);
+        app.history_path = Some(dir.join("history.jsonl"));
+        app.books_path = Some(dir.join("books.json"));
+        let words = |n: usize, p: &str| vec![(0..n).map(|i| format!("{p}{i}")).collect::<Vec<_>>()];
+        app.load_text(text::Source::from_chapters(
+            "book".into(),
+            vec![
+                ("One".into(), words(5, "a")),
+                ("Two".into(), words(5, "b")),
+                ("Three".into(), words(5, "c")),
+            ],
+        ));
+        assert!(app.has_chapters());
+        assert_eq!(app.current_chapter(), Some(0));
+        // c only works in normal mode; it opens on the current chapter.
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('c'));
+        assert_eq!(app.chapters.as_ref().map(|v| v.cursor), Some(0));
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('j'));
+        assert_eq!(
+            app.chapters.as_ref().map(|v| v.cursor),
+            Some(2),
+            "stops at the last"
+        );
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.chapters.is_none() && app.menu.is_none(), "back to typing");
+        let Game::Typing(test) = &app.game else { panic!() };
+        assert_eq!(test.words[0], "b0");
+        assert_eq!(app.current_chapter(), Some(1));
+        // A session is recorded with the chapter it started in, and shows in the stats.
+        for c in "b0 b1".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Esc);
+        let (records, _) = history::read_from(&dir.join("history.jsonl")).unwrap();
+        assert_eq!(records[0].chapter, Some(1));
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('c'));
+        let view = app.chapters.as_ref().unwrap();
+        assert_eq!((view.cursor, view.stats[1].sessions), (1, 1));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.chapters.is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

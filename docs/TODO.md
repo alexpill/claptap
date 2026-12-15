@@ -148,10 +148,16 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
   - `src/epub.rs`; `zip` with only the zlib-rs inflater. Named after `dc:title`, non-linear spine
     items (covers, notes) skipped. Checked on Gutenberg EPUBs (no markup left).
 - [x] Skip the Project Gutenberg license header and footer (`*** START OF` / `*** END OF` markers)
-- [ ] Stats per chapter: wpm, accuracy, time spent, saved to history with `mode = "book"`,
+- [x] Stats per chapter: wpm, accuracy, time spent, saved to history with `mode = "book"`,
       `lang = <book title>` and an optional `chapter` field
-- [ ] Book screen: chapter list with progress (done / current / not started) and per-chapter stats,
+  - Kept `mode = "text"` (one mode for .txt and .epub); `chapter` is the index the session started in.
+    EPUB chapters are `h1`/`h2` headings, or one per spine document when there are none.
+- [x] Book screen: chapter list with progress (done / current / not started) and per-chapter stats,
       pick a chapter to jump to
+  - `c` in normal mode; the top bar shows `ch 4/15`.
+- [ ] Chapters in `.txt` files (lines like `CHAPTER I` / `Chapitre 1` alone in their paragraph)
+- [ ] Title pages split into several chapters when an EPUB uses `h2` for the author line: merge
+      chapters of a few words into the next one
 - [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
 
 ## Phase 3 — History and stats dashboard

@@ -13,7 +13,7 @@ history of every run.
 - **Time and words modes** (15/30/60/120 s, 10/25/50/100 words) with live wpm and accuracy,
   and **zen mode**: type whatever you want, `esc` ends it
 - **Book mode**: type a `.txt` or `.epub` file over as many sessions as you like, it resumes
-  where you stopped
+  where you stopped; a chapter screen shows your progress and stats per chapter
 - **Results with a graph**: wpm, raw, accuracy, consistency, and a braille chart of your speed
   and errors second by second
 - **History**: every finished test is appended to a plain JSONL file you own
@@ -88,6 +88,7 @@ claptap --guide both --layout azerty   # keyboard + hands guide (--hands for sho
 | `←→` / `hl`, `enter` | in normal mode: move, pick an option |
 | `H` | in normal mode: guide under the words: off → both → keyboard → hands |
 | `0` | in normal mode, text mode: back to the start of the text |
+| `c` | in normal mode, text mode: chapters (progress, stats), `enter` jumps to one |
 | `,` | in normal mode: settings (`↑↓`/`jk` move, `←→`/`hl`/`enter` change, saved at once) |
 | `?` | in normal mode: help |
 | `esc` / `q` | in normal mode: back to typing (`INSERT`) / quit |

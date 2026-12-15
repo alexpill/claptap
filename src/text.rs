@@ -3,6 +3,15 @@
 
 use std::path::Path;
 
+use crate::epub::{CHAPTER, TITLE_END};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chapter {
+    pub title: String,
+    /// Index of its first word.
+    pub start: usize,
+}
+
 /// A text to type, as words in reading order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Source {
@@ -11,6 +20,8 @@ pub struct Source {
     pub words: Vec<String>,
     /// Index of each paragraph's first word, in order (0 first).
     pub paragraphs: Vec<usize>,
+    /// Chapters in order, the first starting at 0; one for a text without chapters.
+    pub chapters: Vec<Chapter>,
     /// Hash of the words, the key for the saved reading position.
     pub key: String,
 }
@@ -22,20 +33,56 @@ impl Source {
         Source::from_paragraphs(name, vec![words])
     }
 
+    #[cfg(test)]
     pub fn from_paragraphs(name: String, paragraphs: Vec<Vec<String>>) -> Self {
-        let mut starts = Vec::with_capacity(paragraphs.len());
+        Source::from_chapters(name, vec![(String::new(), paragraphs)])
+    }
+
+    /// Chapters as (title, paragraphs); empty chapters are dropped, an empty title becomes the
+    /// chapter's first words.
+    pub fn from_chapters(name: String, chapters: Vec<(String, Vec<Vec<String>>)>) -> Self {
+        let mut starts = Vec::new();
         let mut words = Vec::new();
-        for p in paragraphs.into_iter().filter(|p| !p.is_empty()) {
-            starts.push(words.len());
-            words.extend(p);
+        let mut marks = Vec::new();
+        for (title, paragraphs) in chapters {
+            let start = words.len();
+            for p in paragraphs.into_iter().filter(|p| !p.is_empty()) {
+                starts.push(words.len());
+                words.extend(p);
+            }
+            if words.len() == start {
+                continue;
+            }
+            let title = match title.split_whitespace().collect::<Vec<_>>().join(" ") {
+                t if t.is_empty() => {
+                    let first: Vec<&str> = words[start..].iter().take(6).map(String::as_str).collect();
+                    format!("{}…", first.join(" "))
+                }
+                t => t,
+            };
+            marks.push(Chapter { title, start });
         }
         let key = key(&words);
         Source {
             name,
             words,
             paragraphs: starts,
+            chapters: marks,
             key,
         }
+    }
+
+    /// Index of the chapter holding word `word`.
+    pub fn chapter_at(&self, word: usize) -> usize {
+        self.chapters
+            .partition_point(|c| c.start <= word)
+            .saturating_sub(1)
+    }
+
+    /// Words in chapter `i`.
+    pub fn chapter_words(&self, i: usize) -> std::ops::Range<usize> {
+        let end = self.chapters.get(i + 1).map_or(self.words.len(), |c| c.start);
+        self.chapters.get(i).map_or(0, |c| c.start)..end
     }
 }
 
@@ -61,7 +108,20 @@ pub fn load(path: &Path) -> Result<Source, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         (stem, text)
     };
-    let source = Source::from_paragraphs(name, paragraphs(strip_gutenberg(&normalize(&text))));
+    let text = normalize(&text);
+    let chapters = strip_gutenberg(&text)
+        .split(CHAPTER)
+        .enumerate()
+        .map(|(i, part)| {
+            // Before the first mark there is no heading.
+            let title = match part.split_once(TITLE_END) {
+                Some((title, _)) if i > 0 => title,
+                _ => "",
+            };
+            (title.to_string(), paragraphs(&part.replace(TITLE_END, "")))
+        })
+        .collect();
+    let source = Source::from_chapters(name, chapters);
     if source.words.is_empty() {
         return Err(format!("{}: no text to type", path.display()));
     }
@@ -204,6 +264,33 @@ mod tests {
             strip_gutenberg("a\n*** START OF act two\nb"),
             "a\n*** START OF act two\nb"
         );
+    }
+
+    #[test]
+    fn chapters() {
+        let p = |s: &str| paragraphs(s);
+        let s = Source::from_chapters(
+            "x".into(),
+            vec![
+                (String::new(), p("Title page of the book here and more")),
+                ("  Chapter\n One ".into(), p("Chapter One\n\nIt began.")),
+                ("Empty".into(), vec![]),
+                ("Two".into(), p("Two\n\nEnd.")),
+            ],
+        );
+        let titles: Vec<&str> = s.chapters.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Title page of the book here…", "Chapter One", "Two"]);
+        assert_eq!(s.chapters.iter().map(|c| c.start).collect::<Vec<_>>(), [0, 8, 12]);
+        assert_eq!(
+            (
+                s.chapter_at(0),
+                s.chapter_at(8),
+                s.chapter_at(11),
+                s.chapter_at(99)
+            ),
+            (0, 1, 1, 2)
+        );
+        assert_eq!((s.chapter_words(1), s.chapter_words(2)), (8..12, 12..14));
     }
 
     #[test]
