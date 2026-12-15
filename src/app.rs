@@ -200,6 +200,11 @@ impl App {
         };
         app.length = app.default_length(app.mode);
         app.restart();
+        if config.hands.is_some() {
+            app.error = Some(
+                "config.toml: `hands` is now `guide` (\"off\", \"keyboard\", \"hands\" or \"both\")".into(),
+            );
+        }
         Ok(app)
     }
 

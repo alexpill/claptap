@@ -47,6 +47,9 @@ pub struct Config {
     pub caret: Caret,
     /// Timer and wpm in big digits above the words when the terminal is large enough.
     pub big_digits: bool,
+    /// Old name of `guide` (v0.1.0): `true` means `guide = "both"` when `guide` isn't set.
+    /// Still read so old configs start; the app says to rename it.
+    pub hands: Option<bool>,
 }
 
 impl Default for Config {
@@ -72,6 +75,7 @@ impl Default for Config {
             live_stats: true,
             caret: Caret::Block,
             big_digits: false,
+            hands: None,
         }
     }
 }
@@ -144,7 +148,10 @@ big_digits = false
 impl Config {
     /// Parses and validates a config file's text.
     pub fn parse(text: &str) -> Result<Config, String> {
-        let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        if config.hands == Some(true) && config.guide == Guide::Off {
+            config.guide = Guide::Both;
+        }
         config.validate()?;
         Ok(config)
     }
@@ -238,6 +245,15 @@ mod tests {
         let c = Config::parse("mode = \"words\"\nwords = 50\nvim_mode = false").unwrap();
         assert_eq!((c.mode, c.words, c.vim_mode), (Mode::Words, 50, false));
         assert_eq!(c.time, 30);
+    }
+
+    #[test]
+    fn old_hands_key_still_works() {
+        let c = Config::parse("hands = true").unwrap();
+        assert_eq!((c.guide, c.hands), (Guide::Both, Some(true)));
+        assert_eq!(Config::parse("hands = false").unwrap().guide, Guide::Off);
+        let both = Config::parse("hands = true\nguide = \"keyboard\"").unwrap();
+        assert_eq!(both.guide, Guide::Keyboard, "guide wins");
     }
 
     #[test]

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A `config.toml` from v0.1.0 with `hands = true` starts again: it means `guide = "both"`,
+  the app asks to rename it, and changing the guide in the settings screen replaces it.
+
 ### Changed
 
 - The word list blocklist is per language: `bite` and `cons` are back in the English 10k list.

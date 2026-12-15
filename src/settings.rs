@@ -338,6 +338,11 @@ pub fn save(path: &Path, c: &Config, f: Field) -> Result<(), SaveError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => config::DEFAULT.to_string(),
         Err(e) => return Err(err(e)),
     };
+    // Saving the guide replaces the old `hands` key it came from.
+    let text = match f {
+        Field::Guide => set_key(&text, "hands", None).unwrap_or(text),
+        _ => text,
+    };
     let text = set_key(&text, f.key(), toml_value(c, f)).map_err(|e| {
         SaveError::Other(format!(
             "{} not saved, the file has an error: {e}",
@@ -437,6 +442,27 @@ mod tests {
         set_words_dir(&mut c, "");
         let text = set_key(&text, "words_dir", toml_value(&c, Field::WordsDir)).unwrap();
         assert_eq!(Config::parse(&text).unwrap(), c);
+    }
+
+    #[test]
+    fn saving_the_guide_drops_old_hands() {
+        let dir = std::env::temp_dir().join(format!("claptap-hands-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "time = 60\nhands = true\n").unwrap();
+        let c = Config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        save(&path, &c, Field::Time).unwrap();
+        assert!(
+            std::fs::read_to_string(&path).unwrap().contains("hands"),
+            "other keys keep it"
+        );
+        save(&path, &c, Field::Guide).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("hands") && text.contains("guide = \"both\""),
+            "{text}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
