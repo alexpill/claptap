@@ -49,7 +49,12 @@ The short list, in suggested order. Each item lives in its phase below with the 
   - The config bar's language item is now a single item that cycles through lists (they no longer fit as one item each).
 - [x] More languages: german, spanish, italian, portuguese (200, 1k, 10k each)
   - The blocklist is now per language (`con`, `negro`, `fica` are plain words in some), plus English everywhere.
-- [ ] German nouns capitalized (wordfreq lowercases everything): needs another source or a noun list
+- [x] German nouns capitalized (wordfreq lowercases everything)
+  - `scripts/wordlists.py` picks each word's spelling from mid-sentence counts in Tatoeba's
+    German sentences, guarded by the german-nouns list (Wiktionary); see `words/README.md`.
+- [x] German lists used Swiss `ss` for `ß` (`grosse`, `strasse`) and had English words (`the`, `you`)
+  - Same script and counts: the `ß` spelling wins when Tatoeba has it more often; English words
+    much more frequent in English than in German (wordfreq) and rare in Tatoeba are dropped.
 - [x] Don't count a test that was abandoned with Tab/Esc before finishing (`App::history_path`, tested)
 
 ## Phase 2 — Modes and options
@@ -64,7 +69,8 @@ The short list, in suggested order. Each item lives in its phase below with the 
 - [x] Spanish `¿ ¡` opening marks
   - `?` / `!` put `¿` / `¡` on the first word of their clause (after the last `, ; : .`), only
     within the batch being decorated, since earlier words of a time test may be on screen.
-- [ ] German noun capitals with punctuation on, once lists have them (phase 1 item)
+- [x] German noun capitals with punctuation on, once lists have them (phase 1 item)
+  - Nothing to do: `decorate` only capitalizes sentence starts and never lowercases.
 - [ ] Personal bests (phase 3) keyed on punctuation / numbers too
 - [x] Quote mode (built-in quotes file per language, quote length filter): real sentences with
       capitals and punctuation instead of random words

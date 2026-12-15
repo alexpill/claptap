@@ -334,6 +334,17 @@ mod tests {
     }
 
     #[test]
+    fn german_nouns_are_capitalized() {
+        let words = load("german_1k", None).unwrap();
+        for w in ["Zeit", "Deutschland", "USA", "die", "sie", "gut", "weiß", "dass"] {
+            assert!(words.iter().any(|x| x == w), "{w}");
+        }
+        for w in ["zeit", "Die", "weiss", "the"] {
+            assert!(!words.iter().any(|x| x == w), "{w}");
+        }
+    }
+
+    #[test]
     fn user_lists_come_from_dir() {
         let dir = std::env::temp_dir().join(format!("claptap-words-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

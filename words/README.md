@@ -20,6 +20,21 @@ wordfreq's data is licensed under
 letters dropped except real words (`a` in English, `à`/`y` in French...), profanity and slurs
 removed (a blocklist per language, plus the English one everywhere).
 
-wordfreq lowercases every word, so German nouns are lowercase too (`haus`, not `Haus`).
+wordfreq lowercases every word. German words get their usual capital back (`Haus`, `Berlin`,
+`USA`, `GmbH`) from two more sources, used only to pick each word's spelling:
+
+- [Tatoeba](https://tatoeba.org)'s German sentences
+  ([CC-BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/)): how often each spelling
+  appears mid-sentence; the most frequent wins
+- [german-nouns](https://github.com/gambolputty/german-nouns) by Gregor Weichbrodt, from
+  Wiktionary ([CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)): a capitalized
+  spelling only wins over a lowercase one when it is a noun form (so `wichtigste` stays
+  lowercase), and decides alone for words Tatoeba barely has
+
+Pronouns that are capitalized only as the polite form (`sie`, `ihnen`, `ihr`...) stay lowercase.
+
+The same counts fix two other German quirks of wordfreq: `ss` becomes `ß` where Tatoeba spells
+it so (`weiß`, `Straße`, but `dass`), and English words (`the`, `you`) are dropped when they are
+much more frequent in English than in German and rare in Tatoeba.
 
 To add a language or a size, edit the script and regenerate; never edit the lists by hand.
