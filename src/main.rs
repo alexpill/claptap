@@ -7,6 +7,7 @@ mod gutenberg;
 mod history;
 mod keyboard;
 mod palette;
+mod quotes;
 mod settings;
 mod stratagem;
 mod text;
@@ -48,6 +49,17 @@ struct Args {
     /// Words mode: number of words to type
     #[arg(short, long)]
     words: Option<u64>,
+    /// Quote mode: type a sentence from a public-domain book (english or french, from --lang)
+    #[arg(
+        short,
+        long,
+        value_name = "LENGTH",
+        num_args = 0..=1,
+        default_missing_value = "all",
+        value_parser = ["all", "short", "medium", "long"],
+        conflicts_with_all = ["words", "time", "stratagem", "zen"]
+    )]
+    quote: Option<String>,
     /// Zen mode: type freely, no words to copy, esc ends the test
     #[arg(short, long, conflicts_with_all = ["words", "time", "stratagem"])]
     zen: bool,
@@ -182,6 +194,7 @@ fn main() {
     }
     config.mode = match (args.words, args.stratagem, args.time) {
         _ if args.zen => Mode::Zen,
+        _ if args.quote.is_some() => Mode::Quote,
         (Some(_), _, _) => Mode::Words,
         (None, true, _) => Mode::Stratagem,
         (None, false, Some(_)) => Mode::Time,
@@ -205,6 +218,9 @@ fn main() {
         }
     };
 
+    if let Some(length) = &args.quote {
+        app.set_quote_length(length);
+    }
     app.config_path = config::path();
     app.history_path = history::path();
     app.books_path = books::path();

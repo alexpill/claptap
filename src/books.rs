@@ -120,6 +120,7 @@ mod tests {
             punctuation: false,
             numbers: false,
             chapter,
+            quote: None,
         }
     }
 

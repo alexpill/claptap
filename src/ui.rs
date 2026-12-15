@@ -14,6 +14,7 @@ use crate::app::{
 use crate::books::{self, Status};
 use crate::display::{self, BIG_HEIGHT, Caret};
 use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
+use crate::quotes;
 use crate::settings;
 use crate::stratagem::{self, Drill, DrillStats};
 use crate::theme::Theme;
@@ -68,7 +69,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
 
     let mut mode = app.mode.name().to_string();
     if !app.mode.ends_on_esc() {
-        mode = format!("{mode} {}", app.length);
+        mode = format!("{mode} {}", app.mode.length_label(app.length));
     }
     if let (Mode::Text, Some(source)) = (app.mode, &app.text) {
         let done = app.text_position().unwrap_or(0) * 100 / source.words.len().max(1);
@@ -80,6 +81,9 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     }
     if app.mode.has_words() {
         mode = format!("{mode} · {}", app.lang);
+    }
+    if app.mode == Mode::Quote {
+        mode = format!("{mode} · {}", quotes::language(&app.lang));
     }
     let mut top_block = panel(t, "claptap").title(Line::from(format!(" {mode} ")).right_aligned().fg(t.dim));
     if app.menu.is_some() {
@@ -101,7 +105,10 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             _ => draw_typing(f, app, test, body, now),
         },
         (Screen::Playing, Game::Stratagem(drill)) => draw_stratagem(f, t, drill, body, now),
-        (Screen::Results(stats), _) => draw_results(f, t, stats, body),
+        (Screen::Results(stats), _) => {
+            let source = app.quote.as_ref().filter(|_| app.mode == Mode::Quote);
+            draw_results(f, t, stats, source.map(|q| q.source.as_str()), body)
+        }
         (Screen::StratagemResults(stats), _) => draw_stratagem_results(f, t, stats, body),
     }
 
@@ -474,9 +481,10 @@ fn config_bar(app: &App) -> Line<'static> {
         }
         let label = match item {
             Item::Mode(m) => m.name().to_string(),
-            Item::Length(n) => n.to_string(),
+            Item::Length(n) => app.mode.length_label(*n),
             Item::Toggle(Toggle::Punctuation) => "punct".into(),
             Item::Toggle(Toggle::Numbers) => "num".into(),
+            Item::Lang if app.mode == Mode::Quote => quotes::language(&app.lang).into(),
             Item::Lang => app.lang.clone(),
             Item::Keyboard => format!("⌨ {}", keyboard::LAYOUTS[app.layout].name),
         };
@@ -535,12 +543,12 @@ fn counter(app: &App, test: &Test, now: Instant) -> (&'static str, String) {
                 app.text.as_ref().map_or(0, |s| s.words.len())
             ),
         ),
-        Mode::Words => (
+        Mode::Words | Mode::Quote => (
             "words",
             format!(
                 "{}/{}",
                 test.typed.len() - usize::from(!test.finished()),
-                app.length
+                test.words.len()
             ),
         ),
         _ => (
@@ -1036,8 +1044,18 @@ fn line<'a>(name: &'a str, color: Color, data: &'a [(f64, f64)]) -> Dataset<'a> 
         .data(data)
 }
 
-fn draw_results(f: &mut Frame, t: &Theme, stats: &Stats, area: Rect) {
-    let [top, bottom] = Layout::vertical([Constraint::Length(4), Constraint::Fill(1)]).areas(area);
+/// `source`: the quote's author and title, in quote mode.
+fn draw_results(f: &mut Frame, t: &Theme, stats: &Stats, source: Option<&str>, area: Rect) {
+    let [top, quote, bottom] = Layout::vertical([
+        Constraint::Length(4),
+        Constraint::Length(u16::from(source.is_some())),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    if let Some(source) = source {
+        let line = Line::from(format!("— {source}")).fg(t.dim).italic();
+        f.render_widget(Paragraph::new(line).alignment(Alignment::Center), quote);
+    }
     summary(
         f,
         t,

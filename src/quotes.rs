@@ -1,0 +1,207 @@
+//! Quote mode: real sentences from public-domain books, picked at random by length.
+//!
+//! `quotes/<lang>.txt` holds one quote per paragraph, its last line being the source
+//! (`-- Author, Title (year) [gutenberg <id>]`); `scripts/check_quotes.py` checks every quote
+//! against its Gutenberg text.
+
+use rand::seq::IndexedRandom;
+
+use crate::text;
+
+const BUILT_IN: &[(&str, &str)] = &[
+    ("english", include_str!("../quotes/english.txt")),
+    ("french", include_str!("../quotes/french.txt")),
+];
+
+/// Most characters in a short quote, then in a medium one; longer ones are long.
+const SHORT: usize = 100;
+const MEDIUM: usize = 250;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Quote {
+    pub words: Vec<String>,
+    /// Author and title, as shown on the results screen.
+    pub source: String,
+    /// Hash of the words, the quote's id in history (stays when the file is reordered).
+    pub key: String,
+}
+
+impl Quote {
+    fn chars(&self) -> usize {
+        self.words.iter().map(|w| w.chars().count() + 1).sum::<usize>() - 1
+    }
+}
+
+/// Length filter, stored as the record's `mode_value` (its index in `ALL`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Length {
+    All,
+    Short,
+    Medium,
+    Long,
+}
+
+impl Length {
+    pub const ALL: [Length; 4] = [Length::All, Length::Short, Length::Medium, Length::Long];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Length::All => "all",
+            Length::Short => "short",
+            Length::Medium => "medium",
+            Length::Long => "long",
+        }
+    }
+
+    /// From its index in `ALL`; anything else is `All`.
+    pub fn from_value(n: u64) -> Length {
+        Length::ALL.get(n as usize).copied().unwrap_or(Length::All)
+    }
+
+    fn fits(self, quote: &Quote) -> bool {
+        let n = quote.chars();
+        match self {
+            Length::All => true,
+            Length::Short => n <= SHORT,
+            Length::Medium => n > SHORT && n <= MEDIUM,
+            Length::Long => n > MEDIUM,
+        }
+    }
+}
+
+/// Languages with built-in quotes.
+pub fn languages() -> impl Iterator<Item = &'static str> {
+    BUILT_IN.iter().map(|(name, _)| *name)
+}
+
+/// The quote language for a word list: `french_1k` → `french`; english when there are none.
+pub fn language(list: &str) -> &'static str {
+    let base = list
+        .strip_suffix("_1k")
+        .or(list.strip_suffix("_10k"))
+        .unwrap_or(list);
+    languages().find(|l| *l == base).unwrap_or("english")
+}
+
+/// The built-in quotes of `lang` (see `language`).
+pub fn load(lang: &str) -> Vec<Quote> {
+    BUILT_IN
+        .iter()
+        .find(|(name, _)| *name == lang)
+        .map_or_else(Vec::new, |(_, text)| parse(text))
+}
+
+/// Quotes of a file: paragraphs whose last line starts with `-- `; `#` lines are comments.
+/// Lines of a quote (verse) are joined with spaces, typography normalized like text mode.
+pub fn parse(file: &str) -> Vec<Quote> {
+    file.split("\n\n")
+        .filter_map(|entry| {
+            let lines: Vec<&str> = entry
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .collect();
+            let (last, body) = lines.split_last()?;
+            let source = last.strip_prefix("-- ")?;
+            let source = source.split(" [").next().unwrap_or(source).trim().to_string();
+            let words = text::paragraphs(&text::normalize(&body.join("\n"))).concat();
+            (!words.is_empty()).then(|| Quote {
+                key: text::key(&words),
+                words,
+                source,
+            })
+        })
+        .collect()
+}
+
+/// A random quote of that length, other than the one with key `avoid` when there is a choice.
+pub fn pick<'a>(quotes: &'a [Quote], length: Length, avoid: Option<&str>) -> Option<&'a Quote> {
+    let fits: Vec<&Quote> = quotes.iter().filter(|q| length.fits(q)).collect();
+    let others: Vec<&Quote> = fits
+        .iter()
+        .copied()
+        .filter(|q| Some(q.key.as_str()) != avoid)
+        .collect();
+    let from = if others.is_empty() { fits } else { others };
+    crate::with_rng(|rng| from.choose(rng).copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = "# comment\n\nTo be, or not to be,\nthat is the question:\n-- Shakespeare, Hamlet [gutenberg 1524]\n\n« Tous pour un, un pour tous. »\n-- Dumas, Les Trois Mousquetaires\n\nno source line\n";
+
+    #[test]
+    fn parses_quotes_and_sources() {
+        let q = parse(FILE);
+        assert_eq!(q.len(), 2, "comment and entry without a source are skipped");
+        assert_eq!(q[0].words.join(" "), "To be, or not to be, that is the question:");
+        assert_eq!(q[0].source, "Shakespeare, Hamlet");
+        assert_eq!(q[1].words.join(" "), "\"Tous pour un, un pour tous.\"");
+        assert_eq!(q[1].source, "Dumas, Les Trois Mousquetaires");
+        assert_ne!(q[0].key, q[1].key);
+    }
+
+    #[test]
+    fn built_in_quotes_parse_cleanly() {
+        for lang in languages() {
+            let file = BUILT_IN.iter().find(|(n, _)| *n == lang).unwrap().1;
+            let entries = file
+                .split("\n\n")
+                .filter(|e| e.lines().any(|l| !l.trim().is_empty() && !l.starts_with('#')))
+                .count();
+            let quotes = load(lang);
+            assert_eq!(quotes.len(), entries, "{lang}: an entry has no source line");
+            for l in [Length::Short, Length::Medium, Length::Long] {
+                assert!(quotes.iter().any(|q| l.fits(q)), "{lang}: no {} quote", l.name());
+            }
+            for q in &quotes {
+                assert!(!q.source.contains('['), "{lang}: {}", q.source);
+                assert!(q.words.iter().all(|w| !w.contains(char::is_whitespace)));
+            }
+        }
+    }
+
+    #[test]
+    fn length_buckets() {
+        let quote = |n: usize| Quote {
+            words: vec!["x".repeat(n)],
+            source: String::new(),
+            key: String::new(),
+        };
+        assert!(Length::Short.fits(&quote(100)));
+        assert!(Length::Medium.fits(&quote(101)));
+        assert!(Length::Medium.fits(&quote(250)));
+        assert!(Length::Long.fits(&quote(251)));
+        assert!(Length::ALL.iter().all(|l| Length::from_value(*l as u64) == *l));
+        assert_eq!(Length::from_value(9), Length::All);
+    }
+
+    #[test]
+    fn language_of_a_word_list() {
+        assert_eq!(language("french_1k"), "french");
+        assert_eq!(language("english_10k"), "english");
+        assert_eq!(language("german"), "english", "no german quotes yet");
+        assert_eq!(language("my_list"), "english");
+    }
+
+    #[test]
+    fn pick_avoids_the_last_quote() {
+        let quotes = load("english");
+        let short: Vec<&Quote> = quotes.iter().filter(|q| Length::Short.fits(q)).collect();
+        let first = short[0].key.clone();
+        for _ in 0..20 {
+            let q = pick(&quotes, Length::Short, Some(&first)).unwrap();
+            assert!(Length::Short.fits(q));
+            assert_ne!(q.key, first);
+        }
+        let one = &quotes[..1];
+        assert_eq!(
+            pick(one, Length::All, Some(&one[0].key)),
+            Some(&one[0]),
+            "only choice"
+        );
+        assert_eq!(pick(&[], Length::All, None), None);
+    }
+}
