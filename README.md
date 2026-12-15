@@ -10,7 +10,8 @@ history of every run.
 
 ## Features
 
-- **Time and words modes** (15/30/60/120 s, 10/25/50/100 words) with live wpm and accuracy
+- **Time and words modes** (15/30/60/120 s, 10/25/50/100 words) with live wpm and accuracy,
+  and **zen mode**: type whatever you want, `esc` ends it
 - **Results with a graph**: wpm, raw, accuracy, consistency, and a braille chart of your speed
   and errors second by second
 - **History**: every finished test is appended to a plain JSONL file you own
@@ -68,6 +69,7 @@ claptap --time 60          # 60 s test
 claptap --words 25         # type 25 words
 claptap -p -n              # with punctuation (and capitals) and numbers; punct / num in the option bar
 claptap --lang french_1k   # built-in: english, french, german, spanish, italian, portuguese (200 words), _1k and _10k variants
+claptap --zen              # free typing, no words to copy; esc shows the results
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
 claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula
 claptap --guide both --layout azerty   # keyboard + hands guide (--hands for short): qwerty (US, default), azerty, qwertz, colemak, dvorak, qwerty-uk
@@ -79,7 +81,7 @@ claptap --guide both --layout azerty   # keyboard + hands guide (--hands for sho
 |-----|--------|
 | `tab` | restart |
 | `ctrl+backspace` (or `ctrl+w`, `alt+backspace`) | delete the current word |
-| `esc` | normal mode (orange `NORMAL` badge): the option bar gets focus |
+| `esc` | normal mode (orange `NORMAL` badge): the option bar gets focus; in zen mode, ends the test |
 | `←→` / `hl`, `enter` | in normal mode: move, pick an option |
 | `H` | in normal mode: guide under the words: off → both → keyboard → hands |
 | `,` | in normal mode: settings (`↑↓`/`jk` move, `←→`/`hl`/`enter` change, saved at once) |

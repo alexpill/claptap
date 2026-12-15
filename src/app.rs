@@ -18,16 +18,19 @@ use crate::words::{self, Extras};
 pub enum Mode {
     Time,
     Words,
+    /// Free typing, no words to copy; esc ends it.
+    Zen,
     Stratagem,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 3] = [Mode::Time, Mode::Words, Mode::Stratagem];
+    pub const ALL: [Mode; 4] = [Mode::Time, Mode::Words, Mode::Zen, Mode::Stratagem];
 
     pub fn name(self) -> &'static str {
         match self {
             Mode::Time => "time",
             Mode::Words => "words",
+            Mode::Zen => "zen",
             Mode::Stratagem => "stratagem",
         }
     }
@@ -36,7 +39,13 @@ impl Mode {
         match self {
             Mode::Time | Mode::Stratagem => &[15, 30, 60, 120],
             Mode::Words => &[10, 25, 50, 100],
+            Mode::Zen => &[],
         }
+    }
+
+    /// Picks random words from a list (and so has a language, punctuation and numbers).
+    pub fn has_words(self) -> bool {
+        matches!(self, Mode::Time | Mode::Words)
     }
 }
 
@@ -46,7 +55,7 @@ pub enum Game {
 }
 
 impl Game {
-    fn started(&self) -> bool {
+    pub fn started(&self) -> bool {
         match self {
             Game::Typing(t) => t.started(),
             Game::Stratagem(d) => d.started(),
@@ -175,6 +184,7 @@ impl App {
         match mode {
             Mode::Words => self.config.words,
             Mode::Time | Mode::Stratagem => self.config.time,
+            Mode::Zen => 0,
         }
     }
 
@@ -195,6 +205,7 @@ impl App {
                 words.truncate(n);
                 Game::Typing(Test::new(words, Limit::Words(n)))
             }
+            Mode::Zen => Game::Typing(Test::zen()),
             Mode::Stratagem => Game::Stratagem(Drill::new(self.length)),
         };
         self.screen = Screen::Playing;
@@ -210,10 +221,10 @@ impl App {
             .chain(
                 [Toggle::Punctuation, Toggle::Numbers]
                     .into_iter()
-                    .filter(|_| self.mode != Mode::Stratagem)
+                    .filter(|_| self.mode.has_words())
                     .map(Item::Toggle),
             )
-            .chain((self.mode != Mode::Stratagem).then_some(Item::Lang))
+            .chain(self.mode.has_words().then_some(Item::Lang))
             .chain((self.mode != Mode::Stratagem).then_some(Item::Keyboard))
             .collect()
     }
@@ -427,6 +438,12 @@ impl App {
             return self.menu_key(key, cursor);
         }
         match key.code {
+            // Zen has no end of its own: esc finishes it, results and all.
+            KeyCode::Esc if self.mode == Mode::Zen && self.game.started() && !self.game.finished() => {
+                if let Game::Typing(test) = &mut self.game {
+                    test.finish(now);
+                }
+            }
             KeyCode::Esc => {
                 // Leaving a running test for the menu abandons it.
                 if self.game.started() && !self.game.finished() {
@@ -509,8 +526,12 @@ impl App {
                 record.correct_chars = s.correct_chars;
                 record.incorrect_chars = s.incorrect_chars;
                 record.duration = s.duration;
-                record.punctuation = self.extras.punctuation;
-                record.numbers = self.extras.numbers;
+                if self.mode.has_words() {
+                    record.punctuation = self.extras.punctuation;
+                    record.numbers = self.extras.numbers;
+                } else {
+                    record.language = String::new();
+                }
                 Screen::Results(s)
             }
             Game::Stratagem(drill) => {
@@ -590,9 +611,10 @@ mod tests {
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
         let Game::Typing(test) = &app.game else { panic!() };
         assert_eq!(test.words.len(), 25);
-        // Skip "stratagem", then the first word count.
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Right);
+        // Skip "zen" and "stratagem", then the first word count.
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Right);
+        }
         press(&mut app, KeyCode::Char(' '));
         assert_eq!(app.length, 10);
         // H cycles the guide; the last item cycles the layout and shows it, without restarting.
@@ -631,12 +653,12 @@ mod tests {
             Game::Stratagem(_) => panic!(),
         };
         assert!(typing(&app).iter().all(|w| w.chars().all(char::is_lowercase)));
-        // Cursor to the first toggle: 3 modes, 4 lengths.
+        // Cursor to the first toggle: 4 modes, 4 lengths.
         press(&mut app, KeyCode::Esc);
-        for _ in 0..7 {
+        for _ in 0..8 {
             press(&mut app, KeyCode::Right);
         }
-        assert_eq!(app.menu_items()[7], Item::Toggle(Toggle::Punctuation));
+        assert_eq!(app.menu_items()[8], Item::Toggle(Toggle::Punctuation));
         press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
@@ -649,7 +671,11 @@ mod tests {
         );
         let words = typing(&app);
         assert_eq!(words.len(), 100);
-        assert!(words[0].starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit()));
+        assert!(
+            words[0]
+                .trim_start_matches(['"', '('])
+                .starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit())
+        );
         assert!(
             words
                 .iter()
@@ -663,6 +689,44 @@ mod tests {
         assert!(app.menu_items().contains(&Item::Toggle(Toggle::Numbers)));
         app.select(Item::Mode(Mode::Stratagem));
         assert!(!app.menu_items().iter().any(|i| matches!(i, Item::Toggle(_))));
+    }
+
+    #[test]
+    fn zen_ends_on_esc_and_is_saved() {
+        let dir = std::env::temp_dir().join(format!("claptap-zen-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Zen, 30);
+        app.history_path = Some(path.clone());
+        assert_eq!(
+            app.menu_items().len(),
+            5,
+            "4 modes and the keyboard, no lengths or words"
+        );
+        // Esc before typing opens the menu as usual.
+        press(&mut app, KeyCode::Esc);
+        assert!(app.menu.is_some());
+        press(&mut app, KeyCode::Esc);
+        for c in "free text".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        // Tab abandons: nothing saved.
+        press(&mut app, KeyCode::Tab);
+        assert!(!app.game.started());
+        for c in "free text".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.screen, Screen::Results(_)));
+        assert!(app.menu.is_none());
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(records.len(), 1);
+        let r = &records[0];
+        assert_eq!(
+            (r.mode.as_str(), r.mode_value, r.language.as_str()),
+            ("zen", 0, "")
+        );
+        assert_eq!((r.correct_chars, r.accuracy), (9, 100.0));
     }
 
     #[test]
@@ -738,6 +802,7 @@ mod tests {
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
         assert_eq!((app.mode, app.length), (Mode::Words, 50));
+        press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
         assert_eq!((app.mode, app.length), (Mode::Stratagem, 60));

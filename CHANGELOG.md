@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Zen mode (`--zen`, `zen` in the option bar, `mode = "zen"`): type freely, no words to
+  copy, `esc` ends the test and shows the results. Saved as `mode = "zen"`.
 - Word lists for German, Spanish, Italian and Portuguese (200, 1k and 10k words).
 - Punctuation and numbers: `punct` and `num` in the option bar, `--punctuation` / `-p` and
   `--numbers` / `-n`, `punctuation` and `numbers` in the config and settings screen. Capitals

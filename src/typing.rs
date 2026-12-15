@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 pub enum Limit {
     Time(u64),
     Words(usize),
+    /// Free typing: no target (what you type becomes it), ends with `finish`.
+    Zen,
 }
 
 /// One second of the test, used for the results graph.
@@ -48,6 +50,22 @@ pub struct Test {
 }
 
 impl Test {
+    /// A zen test: nothing to copy, every keystroke counts as correct.
+    pub fn zen() -> Self {
+        Test::new(vec![String::new()], Limit::Zen)
+    }
+
+    fn is_zen(&self) -> bool {
+        self.limit == Limit::Zen
+    }
+
+    /// Ends a started zen test now; does nothing otherwise.
+    pub fn finish(&mut self, now: Instant) {
+        if self.is_zen() && self.started() && !self.finished() {
+            self.end = Some(now);
+        }
+    }
+
     pub fn new(words: Vec<String>, limit: Limit) -> Self {
         Test {
             words,
@@ -93,6 +111,21 @@ impl Test {
         let t = (now - start).as_secs_f64();
         let i = self.typed.len() - 1;
 
+        if self.is_zen() {
+            // The target follows the input, so the counts and the view work unchanged.
+            if c != ' ' {
+                self.typed[i].push(c);
+                self.words[i].push(c);
+            } else if !self.typed[i].is_empty() {
+                self.typed.push(String::new());
+                self.words.push(String::new());
+            } else {
+                return;
+            }
+            self.keystrokes.push((t, true));
+            return;
+        }
+
         if c == ' ' {
             if self.typed[i].is_empty() {
                 return;
@@ -118,7 +151,7 @@ impl Test {
 
     /// The key the user should press next, for the on-screen keyboard.
     pub fn next_key(&self) -> Option<Next> {
-        if self.finished() {
+        if self.finished() || self.is_zen() {
             return None;
         }
         let i = self.typed.len() - 1;
@@ -136,6 +169,16 @@ impl Test {
             return;
         }
         let i = self.typed.len() - 1;
+        if self.is_zen() {
+            // Free text: back over the space into any word.
+            if self.typed[i].pop().is_some() {
+                self.words[i].pop();
+            } else if i > 0 {
+                self.typed.pop();
+                self.words.pop();
+            }
+            return;
+        }
         if self.typed[i].pop().is_none() && i > 0 && self.typed[i - 1] != self.words[i - 1] {
             // Only allow going back into a previous word if it has mistakes.
             self.typed.pop();
@@ -151,6 +194,11 @@ impl Test {
             self.backspace();
         }
         if let Some(word) = self.typed.last_mut() {
+            word.clear();
+        }
+        if self.is_zen()
+            && let Some(word) = self.words.last_mut()
+        {
             word.clear();
         }
     }
@@ -332,6 +380,42 @@ mod tests {
         assert!(t.tick(start + Duration::from_secs(16)));
         assert_eq!(t.elapsed(start + Duration::from_secs(99)), 15.0);
         assert_eq!(t.stats(start).samples.len(), 15);
+    }
+
+    #[test]
+    fn zen_types_freely_and_ends_on_finish() {
+        let mut t = Test::zen();
+        let start = Instant::now();
+        t.finish(start);
+        assert!(!t.finished(), "nothing typed yet");
+        // Leading and double spaces are ignored, like in other modes.
+        type_str(&mut t, " helo  wor", start, 100);
+        assert_eq!(t.next_key(), None);
+        for _ in 0..4 {
+            t.backspace();
+        }
+        assert_eq!(t.typed, vec!["helo"], "back over the space into a word");
+        t.backspace();
+        type_str(&mut t, "lo world", start + Duration::from_millis(1000), 100);
+        t.delete_word();
+        assert_eq!(
+            (t.typed.clone(), t.words.clone()),
+            (
+                vec!["hello".into(), String::new()],
+                vec!["hello".into(), String::new()]
+            )
+        );
+        t.delete_word();
+        assert_eq!(t.typed, vec![""]);
+        type_str(&mut t, "hi you", start + Duration::from_millis(2000), 100);
+        assert!(!t.tick(start + Duration::from_secs(3600)), "no time limit");
+        t.finish(start + Duration::from_millis(2500));
+        assert!(t.finished());
+        t.type_char('x', start + Duration::from_secs(3));
+        assert_eq!(t.typed, vec!["hi", "you"]);
+        let s = t.stats(start);
+        assert_eq!((s.correct_chars, s.incorrect_chars, s.accuracy), (6, 0, 100.0));
+        assert_eq!(s.duration, 2.5);
     }
 
     #[test]

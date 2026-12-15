@@ -62,8 +62,11 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     ])
     .areas(f.area());
 
-    let mut mode = format!("{} {}", app.mode.name(), app.length);
-    if app.mode != Mode::Stratagem {
+    let mut mode = app.mode.name().to_string();
+    if app.mode != Mode::Zen {
+        mode = format!("{mode} {}", app.length);
+    }
+    if app.mode.has_words() {
         mode = format!("{mode} · {}", app.lang);
     }
     let mut top_block = panel(t, "claptap").title(Line::from(format!(" {mode} ")).right_aligned().fg(t.dim));
@@ -125,6 +128,9 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 ("esc", "normal mode"),
                 ("ctrl+c", "quit"),
             ],
+            (Screen::Playing, Mode::Zen) if app.game.started() => {
+                &[("tab", "restart"), ("esc", "finish"), ("ctrl+c", "quit")]
+            }
             _ => &[("tab", "restart"), ("esc", "normal mode"), ("ctrl+c", "quit")],
         }
     };
@@ -164,6 +170,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("ctrl+c", "quit"),
         ],
     ),
+    ("zen", &[("esc", "finish the test, see the results")]),
     ("stratagem", &[("←↓↑→ / hjkl", "enter the code")]),
     (
         "normal mode",
@@ -319,7 +326,7 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
     let stats = match &app.game {
         Game::Typing(test) => {
             let (label, mut value) = counter(app, test, now);
-            if label == "left" {
+            if label != "words" {
                 value.push('s');
             }
             let live = app.config.live_stats.then(|| {
@@ -345,6 +352,7 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
 /// Time left (or words done) for the top bar and the big digits.
 fn counter(app: &App, test: &Test, now: Instant) -> (&'static str, String) {
     match app.mode {
+        Mode::Zen => ("time", format!("{:.0}", test.elapsed(now).floor())),
         Mode::Words => (
             "words",
             format!(

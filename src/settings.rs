@@ -345,6 +345,9 @@ mod tests {
         let mut c = Config::default();
         assert!(cycle(&mut c, Field::Mode, -1, &[]));
         assert_eq!(c.mode, Mode::Stratagem);
+        assert!(cycle(&mut c, Field::Mode, -1, &[]));
+        assert_eq!(c.mode, Mode::Zen);
+        assert!(cycle(&mut c, Field::Mode, 1, &[]));
         assert!(cycle(&mut c, Field::Mode, 1, &[]));
         assert_eq!(c.mode, Mode::Time);
         // A value from the config file that isn't a preset is cycled from in order,

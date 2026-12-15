@@ -67,7 +67,9 @@ The short list, in suggested order. Each item lives in its phase below with the 
       capitals and punctuation instead of random words
   - `quotes/<lang>.txt`, one quote per paragraph, **public-domain sources only** (old books,
     speeches), with the source on each entry. Length filter: short / medium / long / all.
-- [ ] Zen mode (free typing, no target, ends on Esc)
+- [x] Zen mode (free typing, no target, ends on Esc)
+  - `Limit::Zen` in `typing.rs`: the target follows the input, so stats and the view work unchanged;
+    backspace goes back into any word. Every keystroke counts as correct (accuracy is always 100%).
 - [ ] Remember last used mode/lang between runs (state file in data dir)
   - `state.json` next to `history.jsonl`, written on quit; CLI flags still override it.
 - [ ] Pace caret: a ghost cursor moving at your personal best (per mode/lang) or a fixed wpm (`pace = "pb" | 80`)

@@ -43,6 +43,9 @@ struct Args {
     /// Words mode: number of words to type
     #[arg(short, long)]
     words: Option<u64>,
+    /// Zen mode: type freely, no words to copy, esc ends the test
+    #[arg(short, long, conflicts_with_all = ["words", "time", "stratagem"])]
+    zen: bool,
     /// Stratagem mode: enter arrow codes (arrows or hjkl) against the clock
     #[arg(short, long, conflicts_with = "words")]
     stratagem: bool,
@@ -101,6 +104,7 @@ fn main() {
         config.words = n;
     }
     config.mode = match (args.words, args.stratagem, args.time) {
+        _ if args.zen => Mode::Zen,
         (Some(_), _, _) => Mode::Words,
         (None, true, _) => Mode::Stratagem,
         (None, false, Some(_)) => Mode::Time,
