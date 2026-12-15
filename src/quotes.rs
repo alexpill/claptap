@@ -94,13 +94,9 @@ pub fn load(lang: &str) -> Vec<Quote> {
 /// Quotes of a file: paragraphs whose last line starts with `-- `; `#` lines are comments.
 /// Lines of a quote (verse) are joined with spaces, typography normalized like text mode.
 pub fn parse(file: &str) -> Vec<Quote> {
-    file.split("\n\n")
-        .filter_map(|entry| {
-            let lines: Vec<&str> = entry
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .collect();
+    entries(file)
+        .into_iter()
+        .filter_map(|lines| {
             let (last, body) = lines.split_last()?;
             let source = last.strip_prefix("-- ")?;
             let source = source.split(" [").next().unwrap_or(source).trim().to_string();
@@ -112,6 +108,21 @@ pub fn parse(file: &str) -> Vec<Quote> {
             })
         })
         .collect()
+}
+
+/// Paragraphs as their trimmed lines, comments left out. Line by line, so CRLF files (a Windows
+/// checkout) split the same.
+fn entries(file: &str) -> Vec<Vec<&str>> {
+    let mut out = vec![Vec::new()];
+    for line in file.lines().map(str::trim) {
+        match out.last_mut() {
+            Some(current) if line.is_empty() && !current.is_empty() => out.push(Vec::new()),
+            Some(current) if !line.is_empty() && !line.starts_with('#') => current.push(line),
+            _ => {}
+        }
+    }
+    out.retain(|e| !e.is_empty());
+    out
 }
 
 /// A random quote of that length, other than the one with key `avoid` when there is a choice.
@@ -141,18 +152,19 @@ mod tests {
         assert_eq!(q[1].words.join(" "), "\"Tous pour un, un pour tous.\"");
         assert_eq!(q[1].source, "Dumas, Les Trois Mousquetaires");
         assert_ne!(q[0].key, q[1].key);
+        assert_eq!(parse(&FILE.replace('\n', "\r\n")), q, "CRLF (Windows checkout)");
     }
 
     #[test]
     fn built_in_quotes_parse_cleanly() {
         for lang in languages() {
             let file = BUILT_IN.iter().find(|(n, _)| *n == lang).unwrap().1;
-            let entries = file
-                .split("\n\n")
-                .filter(|e| e.lines().any(|l| !l.trim().is_empty() && !l.starts_with('#')))
-                .count();
             let quotes = load(lang);
-            assert_eq!(quotes.len(), entries, "{lang}: an entry has no source line");
+            assert_eq!(
+                quotes.len(),
+                entries(file).len(),
+                "{lang}: an entry has no source line"
+            );
             for l in [Length::Short, Length::Medium, Length::Long] {
                 assert!(quotes.iter().any(|q| l.fits(q)), "{lang}: no {} quote", l.name());
             }
