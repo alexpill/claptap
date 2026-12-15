@@ -161,7 +161,25 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 - [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
 - [x] Untitled chapters (EPUB without headings) named after their first paragraph when it is short
 
-## Phase 2e — Project Gutenberg books
+## Phase 2e — Command palette
+
+Every option and action one fuzzy search away, like Monkeytype's command line or the
+`ctrl+shift+p` palette of VS Code and Zed. Terminals don't pass `cmd+k`, and most can't tell
+`ctrl+shift+p` from `ctrl+p` (only with the kitty keyboard protocol), so:
+
+- [ ] Open with `:` in normal mode (vim command line) and `ctrl+p` anywhere; esc closes
+- [ ] Popup over the current screen: a query line, the matching commands below (`↑↓` / `ctrl+n`
+      `ctrl+p`), `enter` runs one; fuzzy matching (subsequence, word starts and consecutive letters
+      score higher) hand-written in a pure `src/palette.rs`, unit-tested, no crate
+- [ ] Commands: every mode and length, punctuation / numbers, word list, layout, guide, theme,
+      every settings field, restart, chapters, back to the start of the text, help, quit
+- [ ] Sub-lists like Monkeytype: "theme…" opens the themes with live preview while moving,
+      "word list…", "layout…"; esc goes back to the main list
+- [ ] Commands that take text: "open file…" (path, `tab` completes), "search Gutenberg…" (phase 2f)
+- [ ] Recently used commands first when the query is empty
+- [ ] Shown in the `?` help and the normal-mode hints; the option bar and settings screen stay
+
+## Phase 2f — Project Gutenberg books
 
 Find and download free books without leaving the terminal. Search goes to the official OPDS
 catalog (`gutenberg.org/ebooks/search.opds/?query=...`, `l.fr` in the query filters by language);
@@ -172,9 +190,9 @@ the network goes through the system's `curl` (`src/gutenberg.rs`), no HTTP/TLS c
   - File named after the title and id (`le-grand-meaulnes-5781.epub`); an existing file is kept.
   - The Nix package wraps `claptap` with curl on `PATH` (the system's curl wins).
 - [x] `books_dir` (config, settings screen): where books go; default the documents folder
-- [ ] In-app search screen (a normal-mode key, e.g. `g`): type a query, cycle the language
-      (all / en / fr / de / es / it / pt, default from `lang`), results list with `jk`, `enter`
-      downloads and starts typing the book
+- [ ] In-app search, through the command palette (phase 2e): "search Gutenberg…" takes the
+      query, `tab` cycles the language (all / en / fr / de / es / it / pt, default from `lang`),
+      the results become the palette's list, `enter` downloads and starts typing the book
   - Run curl on a thread and show "searching…" / "downloading…" so the UI never freezes;
     esc cancels. Logic (query, results, selection) in `gutenberg.rs`, unit-tested.
 - [ ] Library screen: the `.epub` / `.txt` files in `books_dir` with their reading progress from
