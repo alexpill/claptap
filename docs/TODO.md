@@ -73,8 +73,20 @@ The short list, in suggested order. Each item lives in its phase below with the 
 - [ ] Remember last used mode/lang between runs (state file in data dir)
   - `state.json` next to `history.jsonl`, written on quit; CLI flags still override it.
 - [ ] Pace caret: a ghost cursor moving at your personal best (per mode/lang) or a fixed wpm (`pace = "pb" | 80`)
-- [ ] Difficulty options: stop on error (letter or word), confidence mode (no backspace), blind mode
-      (errors not shown while typing), fail the test under a minimum wpm or accuracy
+- [ ] Errors: let them through or block on them (`errors` setting, to think through before building)
+  - `allow` (today): a wrong letter is typed and shown, you can go back and fix it or leave it.
+    `block`: a wrong key is counted as an error but the caret doesn't move until the right
+    letter is typed (Monkeytype's "stop on error: letter"); `block-word` could block at the space only.
+  - Open question: one setting for every mode, or a separate one for text mode? In a book you may
+    want clean text (block) while tests stay free, or the other way around. Options: a global
+    `errors` plus an optional `text_errors` that overrides it, or one setting and a quick toggle
+    (option bar / command palette) — maybe the text/other split isn't worth it.
+  - Stats must stay comparable: blocked errors still count against accuracy; mark records with the
+    setting (optional field) so personal bests don't mix the two.
+  - In `typing.rs` (pure): `type_char` refuses the wrong letter in block mode; next-key hint and
+    the on-screen keyboard keep showing the expected key; unit-tested.
+- [ ] Other difficulty options: confidence mode (no backspace), blind mode (errors not shown while
+      typing), fail the test under a minimum wpm or accuracy
 - [ ] Lazy mode: accented letters accept their base letter (`e` for `é`), useful for French on a qwerty board
 - [ ] Repeat test: same words again (key on the results screen), not saved as a separate personal best
 
