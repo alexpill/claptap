@@ -109,7 +109,9 @@ impl Field {
             Field::Time => "Seconds for time and stratagem modes",
             Field::Words => "Number of words for words mode",
             Field::Lang => "Word list: built-in, or <name>.txt in the word lists folder",
-            Field::Punctuation => "Punctuation and capitals in the words (French: space before ; : ! ?)",
+            Field::Punctuation => {
+                "Punctuation and capitals in the words (French: space before ; : ! ?, Spanish: ¿ ¡)"
+            }
             Field::Numbers => "Numbers mixed into the words",
             Field::TextResume => {
                 "--text starts where you stopped on the same text (0 in normal mode: from the start)"

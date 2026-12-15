@@ -61,7 +61,10 @@ The short list, in suggested order. Each item lives in its phase below with the 
     words with numbers. Seeded `rand` in tests so output is deterministic.
   - French typography (space before `; : ! ?`) as a per-language rule, not a global one.
   - Done in `words::decorate`; history records get optional `punctuation` / `numbers` fields.
-- [ ] Spanish `¿ ¡` opening marks, German noun capitals once lists have them
+- [x] Spanish `¿ ¡` opening marks
+  - `?` / `!` put `¿` / `¡` on the first word of their clause (after the last `, ; : .`), only
+    within the batch being decorated, since earlier words of a time test may be on screen.
+- [ ] German noun capitals with punctuation on, once lists have them (phase 1 item)
 - [ ] Personal bests (phase 3) keyed on punctuation / numbers too
 - [ ] Quote mode (built-in quotes file per language, quote length filter): real sentences with
       capitals and punctuation instead of random words
