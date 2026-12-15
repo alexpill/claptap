@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Text mode (`--text <file>`): type a plain text file from the start; typographic quotes,
+- Text mode (`--text <file>`): type a plain text file or an EPUB (chapters in reading order,
+  named after the book's title) from the start; typographic quotes,
   `…`, dashes, non-breaking spaces and ligatures become what a keyboard types. `esc` ends the
   session; saved as `mode = "text"` with the file name as `language`. The next run on the same
   text resumes where you stopped (`books.json` next to the history, `text_resume = false` to turn

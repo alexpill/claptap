@@ -2,6 +2,7 @@ mod app;
 mod books;
 mod config;
 mod display;
+mod epub;
 mod history;
 mod keyboard;
 mod settings;

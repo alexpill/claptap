@@ -143,8 +143,11 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
   - `src/books.rs`; the key is a hash of the words (moved/renamed file keeps its place, edited text
     starts over). Saved at the end of a session and on quit; `text_resume = false` turns it off,
     `0` in normal mode goes back to the start, a finished text starts over.
-- [ ] EPUB input (`--text book.epub`): read the spine in order, strip XHTML to text, keep chapter
+- [x] EPUB input (`--text book.epub`): read the spine in order, strip XHTML to text, keep chapter
       titles; needs a zip crate (`zip` with deflate only) and a small hand-written tag stripper
+  - `src/epub.rs`; `zip` with only the zlib-rs inflater. Named after `dc:title`, non-linear spine
+    items (covers, notes) skipped. Checked on Gutenberg EPUBs (no markup left).
+- [ ] Skip the Project Gutenberg license header and footer (`*** START OF` / `*** END OF` markers)
 - [ ] Stats per chapter: wpm, accuracy, time spent, saved to history with `mode = "book"`,
       `lang = <book title>` and an optional `chapter` field
 - [ ] Book screen: chapter list with progress (done / current / not started) and per-chapter stats,

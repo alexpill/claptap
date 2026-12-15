@@ -31,16 +31,23 @@ fn key(words: &[String]) -> String {
     format!("{h:016x}")
 }
 
-/// Reads and normalizes a text file.
+/// Reads and normalizes a text file, or an EPUB (`.epub`, named after its title).
 pub fn load(path: &Path) -> Result<Source, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "text".into(), |s| s.to_string_lossy().into_owned());
+    let is_epub = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
+    let (name, text) = if is_epub {
+        let book = crate::epub::load(path)?;
+        (book.title.unwrap_or(stem), book.text)
+    } else {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        (stem, text)
+    };
     let words: Vec<String> = paragraphs(&normalize(&text)).into_iter().flatten().collect();
     if words.is_empty() {
         return Err(format!("{}: no text to type", path.display()));
     }
-    let name = path
-        .file_stem()
-        .map_or_else(|| "text".into(), |s| s.to_string_lossy().into_owned());
     Ok(Source::new(name, words))
 }
 
