@@ -9,6 +9,7 @@ use crate::history::{self, Record};
 use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::settings::{self, Field, SaveError};
 use crate::stratagem::{Dir, Drill, DrillStats};
+use crate::text;
 use crate::theme::Theme;
 use crate::typing::{Limit, Stats, Test};
 use crate::words::{self, Extras};
@@ -21,6 +22,9 @@ pub enum Mode {
     /// Free typing, no words to copy; esc ends it.
     Zen,
     Stratagem,
+    /// A text file from `--text`, never from the config.
+    #[serde(skip)]
+    Text,
 }
 
 impl Mode {
@@ -32,6 +36,7 @@ impl Mode {
             Mode::Words => "words",
             Mode::Zen => "zen",
             Mode::Stratagem => "stratagem",
+            Mode::Text => "text",
         }
     }
 
@@ -39,8 +44,13 @@ impl Mode {
         match self {
             Mode::Time | Mode::Stratagem => &[15, 30, 60, 120],
             Mode::Words => &[10, 25, 50, 100],
-            Mode::Zen => &[],
+            Mode::Zen | Mode::Text => &[],
         }
+    }
+
+    /// No end of its own (zen) or a long one (text): esc ends it and shows the results.
+    pub fn ends_on_esc(self) -> bool {
+        matches!(self, Mode::Zen | Mode::Text)
     }
 
     /// Picks random words from a list (and so has a language, punctuation and numbers).
@@ -102,6 +112,8 @@ pub struct App {
     /// Seconds for time and stratagem modes, word count for words mode.
     pub length: u64,
     pub lang: String,
+    /// The text typed in text mode (`--text`).
+    pub text: Option<text::Source>,
     /// Punctuation and numbers in the words; the config bar toggles them for the session.
     pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
@@ -155,6 +167,7 @@ impl App {
             mode: config.mode,
             length: 0,
             lang: config.lang.clone(),
+            text: None,
             extras: Extras {
                 punctuation: config.punctuation,
                 numbers: config.numbers,
@@ -184,12 +197,19 @@ impl App {
         match mode {
             Mode::Words => self.config.words,
             Mode::Time | Mode::Stratagem => self.config.time,
-            Mode::Zen => 0,
+            Mode::Zen | Mode::Text => 0,
         }
     }
 
     fn new_words(&self, n: usize, prev: Option<&str>) -> Vec<String> {
         new_words(&self.list, self.extras, &self.lang, n, prev)
+    }
+
+    /// Switches to text mode on `source`.
+    pub fn load_text(&mut self, source: text::Source) {
+        self.text = Some(source);
+        (self.mode, self.length) = (Mode::Text, 0);
+        self.restart();
     }
 
     pub fn restart(&mut self) {
@@ -206,6 +226,14 @@ impl App {
                 Game::Typing(Test::new(words, Limit::Words(n)))
             }
             Mode::Zen => Game::Typing(Test::zen()),
+            Mode::Text => Game::Typing(match &self.text {
+                // Fed by chunks like time mode, so a whole book costs nothing to draw.
+                Some(source) => Test::new(
+                    source.words.iter().take(TIME_MODE_BUFFER * 2).cloned().collect(),
+                    Limit::Text,
+                ),
+                None => Test::zen(),
+            }),
             Mode::Stratagem => Game::Stratagem(Drill::new(self.length)),
         };
         self.screen = Screen::Playing;
@@ -216,6 +244,7 @@ impl App {
     pub fn menu_items(&self) -> Vec<Item> {
         Mode::ALL
             .into_iter()
+            .chain(self.text.is_some().then_some(Mode::Text))
             .map(Item::Mode)
             .chain(self.mode.lengths().iter().map(|&n| Item::Length(n)))
             .chain(
@@ -439,7 +468,7 @@ impl App {
         }
         match key.code {
             // Zen has no end of its own: esc finishes it, results and all.
-            KeyCode::Esc if self.mode == Mode::Zen && self.game.started() && !self.game.finished() => {
+            KeyCode::Esc if self.mode.ends_on_esc() && self.game.started() && !self.game.finished() => {
                 if let Game::Typing(test) = &mut self.game {
                     test.finish(now);
                 }
@@ -470,6 +499,12 @@ impl App {
                             let prev = test.words.last().map(String::as_str);
                             let more = new_words(&self.list, self.extras, &self.lang, TIME_MODE_BUFFER, prev);
                             test.words.extend(more);
+                        }
+                        if let (Mode::Text, Some(source)) = (self.mode, &self.text)
+                            && test.words.len() - test.typed.len() < TIME_MODE_BUFFER
+                        {
+                            let next = source.words.iter().skip(test.words.len()).take(TIME_MODE_BUFFER);
+                            test.words.extend(next.cloned());
                         }
                     }
                     _ => {}
@@ -526,11 +561,13 @@ impl App {
                 record.correct_chars = s.correct_chars;
                 record.incorrect_chars = s.incorrect_chars;
                 record.duration = s.duration;
-                if self.mode.has_words() {
-                    record.punctuation = self.extras.punctuation;
-                    record.numbers = self.extras.numbers;
-                } else {
-                    record.language = String::new();
+                match (self.mode, &self.text) {
+                    (m, _) if m.has_words() => {
+                        record.punctuation = self.extras.punctuation;
+                        record.numbers = self.extras.numbers;
+                    }
+                    (Mode::Text, Some(source)) => record.language = source.name.clone(),
+                    _ => record.language = String::new(),
                 }
                 Screen::Results(s)
             }
@@ -727,6 +764,48 @@ mod tests {
             ("zen", 0, "")
         );
         assert_eq!((r.correct_chars, r.accuracy), (9, 100.0));
+    }
+
+    #[test]
+    fn text_mode_types_the_file_in_order() {
+        let dir = std::env::temp_dir().join(format!("claptap-textmode-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Time, 30);
+        app.history_path = Some(path.clone());
+        assert!(!app.menu_items().contains(&Item::Mode(Mode::Text)));
+        let words: Vec<String> = (0..250).map(|i| format!("w{i}")).collect();
+        app.load_text(text::Source {
+            name: "book".into(),
+            words: words.clone(),
+        });
+        assert_eq!(app.mode, Mode::Text);
+        assert!(app.menu_items().contains(&Item::Mode(Mode::Text)));
+        let current = |app: &App| match &app.game {
+            Game::Typing(t) => (t.words.clone(), t.typed.len()),
+            Game::Stratagem(_) => panic!(),
+        };
+        assert_eq!(current(&app).0.len(), 100, "first chunk only");
+        // Type the whole text: chunks follow in order, the last word ends it.
+        for (i, w) in words.iter().enumerate() {
+            for c in w.chars() {
+                press(&mut app, KeyCode::Char(c));
+            }
+            if i + 1 < words.len() {
+                press(&mut app, KeyCode::Char(' '));
+            }
+        }
+        assert!(matches!(app.screen, Screen::Results(_)));
+        assert_eq!(current(&app).0, words);
+        // Switching mode and back starts over; esc ends a started text early and saves it.
+        app.select(Item::Mode(Mode::Zen));
+        app.select(Item::Mode(Mode::Text));
+        press(&mut app, KeyCode::Char('w'));
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().all(|r| r.mode == "text" && r.language == "book"));
     }
 
     #[test]

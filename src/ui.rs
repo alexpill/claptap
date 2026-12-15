@@ -63,8 +63,11 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     .areas(f.area());
 
     let mut mode = app.mode.name().to_string();
-    if app.mode != Mode::Zen {
+    if !app.mode.ends_on_esc() {
         mode = format!("{mode} {}", app.length);
+    }
+    if let (Mode::Text, Some(source)) = (app.mode, &app.text) {
+        mode = format!("{mode} · {}", source.name);
     }
     if app.mode.has_words() {
         mode = format!("{mode} · {}", app.lang);
@@ -128,7 +131,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 ("esc", "normal mode"),
                 ("ctrl+c", "quit"),
             ],
-            (Screen::Playing, Mode::Zen) if app.game.started() => {
+            (Screen::Playing, m) if m.ends_on_esc() && app.game.started() => {
                 &[("tab", "restart"), ("esc", "finish"), ("ctrl+c", "quit")]
             }
             _ => &[("tab", "restart"), ("esc", "normal mode"), ("ctrl+c", "quit")],
@@ -170,7 +173,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("ctrl+c", "quit"),
         ],
     ),
-    ("zen", &[("esc", "finish the test, see the results")]),
+    ("zen, text", &[("esc", "finish the test, see the results")]),
     ("stratagem", &[("←↓↑→ / hjkl", "enter the code")]),
     (
         "normal mode",
@@ -353,6 +356,14 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
 fn counter(app: &App, test: &Test, now: Instant) -> (&'static str, String) {
     match app.mode {
         Mode::Zen => ("time", format!("{:.0}", test.elapsed(now).floor())),
+        Mode::Text => (
+            "words",
+            format!(
+                "{}/{}",
+                test.typed.len() - usize::from(!test.finished()),
+                app.text.as_ref().map_or(0, |s| s.words.len())
+            ),
+        ),
         Mode::Words => (
             "words",
             format!(

@@ -5,6 +5,7 @@ mod history;
 mod keyboard;
 mod settings;
 mod stratagem;
+mod text;
 mod theme;
 mod typing;
 mod ui;
@@ -46,6 +47,9 @@ struct Args {
     /// Zen mode: type freely, no words to copy, esc ends the test
     #[arg(short, long, conflicts_with_all = ["words", "time", "stratagem"])]
     zen: bool,
+    /// Text mode: type a plain text file from the start; esc ends the session
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["words", "time", "stratagem", "zen"])]
+    text: Option<std::path::PathBuf>,
     /// Stratagem mode: enter arrow codes (arrows or hjkl) against the clock
     #[arg(short, long, conflicts_with = "words")]
     stratagem: bool,
@@ -128,6 +132,15 @@ fn main() {
         }
     };
 
+    if let Some(path) = &args.text {
+        match text::load(path) {
+            Ok(source) => app.load_text(source),
+            Err(e) => {
+                eprintln!("claptap: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     app.config_path = config::path();
     app.history_path = history::path();
     let mut terminal = ratatui::init();

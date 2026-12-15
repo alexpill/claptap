@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Text mode (`--text <file>`): type a plain text file from the start; typographic quotes,
+  `…`, dashes, non-breaking spaces and ligatures become what a keyboard types. `esc` ends the
+  session; saved as `mode = "text"` with the file name as `language`.
 - Zen mode (`--zen`, `zen` in the option bar, `mode = "zen"`): type freely, no words to
   copy, `esc` ends the test and shows the results. Saved as `mode = "zen"`.
 - Word lists for German, Spanish, Italian and Portuguese (200, 1k and 10k words).

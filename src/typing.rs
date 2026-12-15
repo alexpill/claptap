@@ -6,6 +6,8 @@ pub enum Limit {
     Words(usize),
     /// Free typing: no target (what you type becomes it), ends with `finish`.
     Zen,
+    /// A text: ends after its last word, or earlier with `finish`.
+    Text,
 }
 
 /// One second of the test, used for the results graph.
@@ -59,9 +61,9 @@ impl Test {
         self.limit == Limit::Zen
     }
 
-    /// Ends a started zen test now; does nothing otherwise.
+    /// Ends a started zen or text test now; does nothing otherwise.
     pub fn finish(&mut self, now: Instant) {
-        if self.is_zen() && self.started() && !self.finished() {
+        if matches!(self.limit, Limit::Zen | Limit::Text) && self.started() && !self.finished() {
             self.end = Some(now);
         }
     }
@@ -416,6 +418,24 @@ mod tests {
         let s = t.stats(start);
         assert_eq!((s.correct_chars, s.incorrect_chars, s.accuracy), (6, 0, 100.0));
         assert_eq!(s.duration, 2.5);
+    }
+
+    #[test]
+    fn text_ends_at_the_end_or_on_finish() {
+        let start = Instant::now();
+        let mut t = test(&["a", "b"], Limit::Text);
+        type_str(&mut t, "a b", start, 100);
+        assert!(t.finished());
+        let mut t = test(&["a", "b"], Limit::Text);
+        type_str(&mut t, "a ", start, 100);
+        t.finish(start + Duration::from_secs(1));
+        assert!(t.finished());
+        assert_eq!(t.stats(start).correct_chars, 2);
+        // Words mode doesn't end by hand.
+        let mut t = test(&["a", "b"], Limit::Words(2));
+        type_str(&mut t, "a ", start, 100);
+        t.finish(start + Duration::from_secs(1));
+        assert!(!t.finished());
     }
 
     #[test]

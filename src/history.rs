@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 /// Stratagem rounds (`mode = "stratagem"`) reuse the fields: `wpm` = stratagems per minute,
 /// `raw` = inputs per minute, `correct_chars` = stratagems completed, `incorrect_chars` = wrong
 /// inputs, `language` is empty and `consistency` is 0. Zen runs (`mode = "zen"`) have
-/// `mode_value` 0 and an empty `language`.
+/// `mode_value` 0 and an empty `language`; text runs (`mode = "text"`) have `mode_value` 0 and
+/// the file name (without extension) as `language`.
 // shortcut: append-only JSONL read fully into memory; move to SQLite if history gets past ~100k runs.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Record {

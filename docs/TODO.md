@@ -131,9 +131,13 @@ Type real code: symbols, indentation and newlines. A strong selling point for a 
 Type any text, up to a whole EPUB, over several sessions: learn to type well while reading a book.
 Builds on zen mode (no timer) and on punctuation support (phase 2).
 
-- [ ] `--text <file.txt>`: type a plain text file from the start, paragraph by paragraph
-- [ ] Text normalization (pure, unit-tested): curly quotes → straight, `…` → `...`, dashes,
-      non-breaking spaces, ligatures; option to keep accents and typographic characters as they are
+- [x] `--text <file.txt>`: type a plain text file from the start, paragraph by paragraph
+  - `src/text.rs`; `text` mode (only in the option bar with `--text`), fed by chunks, ends at the
+    last word or on Esc; saved with `mode = "text"` and the file name as `language`.
+- [ ] Paragraph breaks shown in the words view (today a paragraph break looks like a space)
+- [x] Text normalization (pure, unit-tested): curly quotes → straight, `…` → `...`, dashes,
+      non-breaking spaces, ligatures; French `« mot »` glued to `"mot"`. Accents stay.
+- [ ] Option to keep typographic characters as they are (`’`, `«`, `—`...)
 - [ ] Resume: position saved per book (`books.json` in the data dir, keyed by file hash), `claptap --text`
       on the same file starts where you stopped; a session ends on Esc, not on a timer
 - [ ] EPUB input (`--text book.epub`): read the spine in order, strip XHTML to text, keep chapter
