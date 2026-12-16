@@ -9,6 +9,7 @@ mod keyboard;
 mod palette;
 mod quotes;
 mod settings;
+mod state;
 mod stratagem;
 mod text;
 mod theme;
@@ -200,6 +201,7 @@ fn main() {
         (None, false, Some(_)) => Mode::Time,
         (None, false, None) => config.mode,
     };
+    let lang_flag = args.lang.is_some();
     config.lang = args.lang.unwrap_or(config.lang);
     config.punctuation |= args.punctuation;
     config.numbers |= args.numbers;
@@ -218,6 +220,23 @@ fn main() {
         }
     };
 
+    // Config < state < flags: the last run's choices, minus what the flags set.
+    if let Some(path) = state::path() {
+        let mut last = state::read(&path);
+        if args.zen || args.quote.is_some() || args.words.is_some() || args.stratagem || args.time.is_some() {
+            (last.mode, last.length) = (None, None);
+        }
+        if lang_flag {
+            last.lang = None;
+        }
+        if args.punctuation {
+            last.punctuation = None;
+        }
+        if args.numbers {
+            last.numbers = None;
+        }
+        app.resume(&last);
+    }
     if let Some(length) = &args.quote {
         app.set_quote_length(length);
     }
@@ -239,6 +258,9 @@ fn main() {
     let result = run(&mut terminal, &mut app);
     // Quitting mid-text keeps the place reached.
     app.save_text_progress();
+    if let Some(path) = state::path() {
+        let _ = state::save(&path, app.state());
+    }
     let _ = execute!(std::io::stdout(), SetCursorStyle::DefaultUserShape);
     ratatui::restore();
     if let Err(e) = result {

@@ -86,6 +86,8 @@ impl Default for Config {
 /// Printed by `--print-default-config`. A test checks it parses to `Config::default()`.
 pub const DEFAULT: &str = r##"# claptap configuration, in config.toml in claptap's config directory
 # (~/.config/claptap on Linux). Every key is optional; command-line flags override them.
+# The mode, its length, lang, punctuation and numbers then follow your last run (state.json
+# in the data directory, ~/.local/share/claptap): here they are the first run's values.
 
 # Mode at startup: "time", "words", "quote" (a sentence from a book), "zen" (free typing,
 # esc ends it) or "stratagem"

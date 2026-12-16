@@ -99,8 +99,11 @@ The short list, in suggested order. Each item lives in its phase below with the 
 - [x] Zen mode (free typing, no target, ends on Esc)
   - `Limit::Zen` in `typing.rs`: the target follows the input, so stats and the view work unchanged;
     backspace goes back into any word. Every keystroke counts as correct (accuracy is always 100%).
-- [ ] Remember last used mode/lang between runs (state file in data dir)
+- [x] Remember last used mode/lang between runs (state file in data dir)
   - `state.json` next to `history.jsonl`, written on quit; CLI flags still override it.
+  - `src/state.rs`: mode, length, word list, punctuation, numbers (config < state < flags). A
+    text session keeps the mode before it; values that no longer fit (deleted list) are skipped.
+- [ ] Recent command palette entries in `state.json` too, so the palette remembers them between runs
 - [ ] Pace caret: a ghost cursor moving at your personal best (per mode/lang) or a fixed wpm (`pace = "pb" | 80`)
 - [ ] Errors: let them through or block on them (`errors` setting, to think through before building)
   - `allow` (today): a wrong letter is typed and shown, you can go back and fix it or leave it.

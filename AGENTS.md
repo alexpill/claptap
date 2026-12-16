@@ -42,6 +42,7 @@ Pick the next unchecked item in `docs/TODO.md` in phase order.
 - `src/history.rs` — `history.jsonl` records
 - `src/text.rs` — text mode input: loading, typography normalization, paragraphs, the text's key; unit-tested
 - `src/epub.rs` — EPUB to text: container, OPF spine, hand-written XHTML stripper; unit-tested
+- `src/state.rs` — `state.json`: mode, length, word list and extras of the last run, restored at startup; unit-tested
 - `src/books.rs` — `books.json` reading positions for text mode, per-chapter stats; unit-tested
 - `src/palette.rs` — command palette: fuzzy matching, filtering, recent commands; unit-tested
 - `src/gutenberg.rs` — Project Gutenberg search (OPDS) and EPUB download through `curl`; parsing unit-tested

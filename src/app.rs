@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::books;
 use crate::config::Config;
@@ -13,13 +13,14 @@ use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::palette;
 use crate::quotes::{self, Quote};
 use crate::settings::{self, Field, SaveError};
+use crate::state::State;
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
 use crate::theme::Theme;
 use crate::typing::{Limit, Stats, Test};
 use crate::words::{self, Extras};
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Time,
@@ -353,6 +354,47 @@ impl App {
 
     fn new_words(&self, n: usize, prev: Option<&str>) -> Vec<String> {
         new_words(&self.list, self.extras, &self.lang, n, prev)
+    }
+
+    /// What to remember for the next run (`state.json`); a text session keeps the mode before it.
+    pub fn state(&self) -> State {
+        let typing = self.mode != Mode::Text;
+        State {
+            mode: typing.then_some(self.mode),
+            length: typing.then_some(self.length),
+            lang: Some(self.lang.clone()),
+            punctuation: Some(self.extras.punctuation),
+            numbers: Some(self.extras.numbers),
+        }
+    }
+
+    /// Starts where the last run stopped. Values that no longer fit (a deleted word list, a
+    /// length out of range) are skipped: the config's stay.
+    pub fn resume(&mut self, state: &State) {
+        if let Some(lang) = state.lang.as_ref().filter(|l| **l != self.lang)
+            && let Ok(list) = words::load(lang, self.words_dir.as_deref())
+        {
+            (self.lang, self.list) = (lang.clone(), list);
+        }
+        if let Some(p) = state.punctuation {
+            self.extras.punctuation = p;
+        }
+        if let Some(n) = state.numbers {
+            self.extras.numbers = n;
+        }
+        if let Some(mode) = state.mode.filter(|&m| m != Mode::Text) {
+            let valid = |n: u64| match mode {
+                Mode::Time | Mode::Words | Mode::Stratagem => n > 0,
+                Mode::Quote => (n as usize) < quotes::Length::ALL.len(),
+                Mode::Zen | Mode::Text => n == 0,
+            };
+            self.mode = mode;
+            self.length = state
+                .length
+                .filter(|&n| valid(n))
+                .unwrap_or(self.default_length(mode));
+        }
+        self.restart();
     }
 
     /// Quote mode with this length filter (`short`...; anything else is all).
@@ -1540,6 +1582,40 @@ mod tests {
         assert!(app.menu_items().contains(&Item::Toggle(Toggle::Numbers)));
         app.select(Item::Mode(Mode::Stratagem));
         assert!(!app.menu_items().iter().any(|i| matches!(i, Item::Toggle(_))));
+    }
+
+    #[test]
+    fn resume_restores_the_last_run_and_skips_what_no_longer_fits() {
+        let mut app = app(Mode::Time, 30);
+        app.resume(&State {
+            mode: Some(Mode::Words),
+            length: Some(50),
+            lang: Some("french".into()),
+            punctuation: Some(true),
+            numbers: None,
+        });
+        assert_eq!(
+            (app.mode, app.length, app.lang.as_str()),
+            (Mode::Words, 50, "french")
+        );
+        assert!(app.extras.punctuation && !app.extras.numbers);
+        let Game::Typing(test) = &app.game else { panic!() };
+        assert_eq!(test.words.len(), 50);
+        assert_eq!(app.state().mode, Some(Mode::Words));
+        // A deleted list and a quote length out of range: the current lang and the default length.
+        app.resume(&State {
+            mode: Some(Mode::Quote),
+            length: Some(9),
+            lang: Some("no_such_list".into()),
+            ..State::default()
+        });
+        assert_eq!(
+            (app.mode, app.length, app.lang.as_str()),
+            (Mode::Quote, 0, "french")
+        );
+        // A text session doesn't replace the remembered mode.
+        app.mode = Mode::Text;
+        assert_eq!((app.state().mode, app.state().length), (None, None));
     }
 
     #[test]

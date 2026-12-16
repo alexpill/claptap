@@ -185,6 +185,10 @@ list. Built-in lists come from [wordfreq](words/README.md) (CC-BY-SA 4.0).
 Every finished test is appended to `~/.local/share/claptap/history.jsonl` (abandoned tests are
 not saved).
 
+claptap starts where you left it: the mode, length, word list and punctuation / numbers of the
+last run are kept in `~/.local/share/claptap/state.json`. They come before `config.toml`, and
+command-line flags come before both. Delete the file to start from the config again.
+
 ## Development
 
 Plain Rust (rustup or your distro's toolchain, ≥ 1.88):
