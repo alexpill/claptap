@@ -11,7 +11,7 @@ use crate::config::{self, Config};
 use crate::display::Caret;
 use crate::keyboard::{Guide, LAYOUTS};
 use crate::theme::{self, Colors};
-use crate::typing::Pace;
+use crate::typing::{Errors, Pace};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Field {
@@ -23,6 +23,7 @@ pub enum Field {
     Numbers,
     TextResume,
     Pace,
+    Errors,
     Layout,
     Guide,
     VimMode,
@@ -51,6 +52,7 @@ pub const GROUPS: &[(&str, &[Field])] = &[
             Field::Numbers,
             Field::TextResume,
             Field::Pace,
+            Field::Errors,
         ],
     ),
     ("keyboard", &[Field::Layout, Field::Guide, Field::VimMode]),
@@ -92,6 +94,7 @@ impl Field {
             Field::Numbers => "numbers",
             Field::TextResume => "text_resume",
             Field::Pace => "pace",
+            Field::Errors => "errors",
             Field::Layout => "layout",
             Field::Guide => "guide",
             Field::VimMode => "vim_mode",
@@ -122,6 +125,7 @@ impl Field {
                 "--text starts where you stopped on the same text (0 in normal mode: from the start)"
             }
             Field::Pace => "A second caret to race: your personal best (pb) or a fixed wpm",
+            Field::Errors => "A wrong key: allow types it, block waits for the right letter",
             Field::Layout => "Layout of the on-screen keyboard",
             Field::Guide => "Guide under the words at startup (H cycles it while typing)",
             Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
@@ -161,6 +165,7 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::Numbers => on_off(c.numbers),
         Field::TextResume => on_off(c.text_resume),
         Field::Pace => c.pace.name(),
+        Field::Errors => c.errors.name().into(),
         Field::Layout => c.layout.clone(),
         Field::Guide => c.guide.name().into(),
         Field::VimMode => on_off(c.vim_mode),
@@ -224,6 +229,7 @@ pub fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::LineSpacing => numbers(LINE_SPACINGS, c.line_spacing),
         Field::Caret => Caret::ALL.iter().map(|c| c.name().into()).collect(),
         Field::Guide => Guide::ALL.iter().map(|g| g.name().into()).collect(),
+        Field::Errors => Errors::ALL.iter().map(|e| e.name().into()).collect(),
         Field::Punctuation
         | Field::Numbers
         | Field::TextResume
@@ -281,6 +287,7 @@ pub fn set(c: &mut Config, f: Field, v: &str) -> bool {
         Field::Numbers => on.map(|x| c.numbers = x),
         Field::TextResume => on.map(|x| c.text_resume = x),
         Field::Pace => Pace::parse(v).map(|x| c.pace = x),
+        Field::Errors => pick(&Errors::ALL, Errors::name, v).map(|x| c.errors = x),
         Field::Layout => Some(v).map(|x| c.layout = x.to_string()),
         Field::Guide => pick(&Guide::ALL, Guide::name, v).map(|x| c.guide = x),
         Field::VimMode => on.map(|x| c.vim_mode = x),
@@ -488,6 +495,7 @@ mod tests {
         assert_eq!(c.pace, Pace::Off);
         // A speed from the config file that isn't a preset stays reachable.
         c.pace = Pace::Wpm(95);
+        c.errors = Errors::Block;
         cycle(&mut c, Field::Pace, 1, &[]);
         assert_eq!(c.pace, Pace::Wpm(100));
         cycle(&mut c, Field::Pace, -1, &[]);

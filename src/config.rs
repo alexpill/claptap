@@ -7,7 +7,7 @@ use crate::app::Mode;
 use crate::display::Caret;
 use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::theme::{Colors, Theme, ThemeSpec};
-use crate::typing::Pace;
+use crate::typing::{Errors, Pace};
 
 /// `<config>/config.toml`. Every key is optional; command-line flags override them.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -27,6 +27,8 @@ pub struct Config {
     pub text_resume: bool,
     /// A second caret moving at your personal best or a fixed wpm.
     pub pace: Pace,
+    /// What a wrong key does: typed (allow) or refused until the right one (block).
+    pub errors: Errors,
     pub layout: String,
     /// On-screen guide under the words: off, keyboard, hands or both.
     pub guide: Guide,
@@ -68,6 +70,7 @@ impl Default for Config {
             numbers: false,
             text_resume: true,
             pace: Pace::Off,
+            errors: Errors::Allow,
             layout: "qwerty".into(),
             guide: Guide::Off,
             vim_mode: true,
@@ -112,6 +115,9 @@ text_resume = true
 # Pace caret, a second caret to race: "off", "pb" (your personal best for the same mode,
 # length, word list and extras, or the same quote) or a speed in wpm, like pace = 80
 pace = "off"
+# A wrong key: "allow" types it (go back and fix it or leave it), "block" counts the error
+# but the caret waits for the right letter. Personal bests keep the two apart.
+errors = "allow"
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"
 # Guide under the words at startup: "off", "keyboard", "hands" or "both" (H cycles them)

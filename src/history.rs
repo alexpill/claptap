@@ -40,6 +40,9 @@ pub struct Record {
     /// Quote mode: the quote's key (hash of its words), to find earlier runs on the same quote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
+    /// Run with `errors = "block"`: wrong keys didn't move the caret. Left out when off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub block_errors: bool,
 }
 
 fn is_false(b: &bool) -> bool {

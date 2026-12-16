@@ -81,6 +81,29 @@ impl<'de> serde::Deserialize<'de> for Pace {
     }
 }
 
+/// What a wrong key does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Errors {
+    /// The wrong letter is typed and shown; you can go back and fix it or leave it.
+    #[default]
+    Allow,
+    /// The wrong key counts as an error but the caret waits for the right letter.
+    Block,
+}
+
+impl Errors {
+    pub const ALL: [Errors; 2] = [Errors::Allow, Errors::Block];
+
+    /// The config file spelling.
+    pub fn name(self) -> &'static str {
+        match self {
+            Errors::Allow => "allow",
+            Errors::Block => "block",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Next {
     Char(char),
@@ -97,6 +120,10 @@ pub struct Test {
     end: Option<Instant>,
     /// (seconds since start, correct) for every non-backspace keystroke.
     keystrokes: Vec<(f64, bool)>,
+    /// `Errors::Block`: a wrong key is counted but not typed.
+    pub block_errors: bool,
+    /// The last key was a wrong one refused by `block_errors`.
+    blocked: bool,
 }
 
 impl Test {
@@ -124,6 +151,8 @@ impl Test {
             start: None,
             end: None,
             keystrokes: Vec::new(),
+            block_errors: false,
+            blocked: false,
         }
     }
 
@@ -133,6 +162,11 @@ impl Test {
 
     pub fn finished(&self) -> bool {
         self.end.is_some()
+    }
+
+    /// The last key was wrong and refused (`block_errors`), until the right one or a backspace.
+    pub fn blocked(&self) -> bool {
+        self.blocked
     }
 
     pub fn elapsed(&self, now: Instant) -> f64 {
@@ -180,7 +214,12 @@ impl Test {
             if self.typed[i].is_empty() {
                 return;
             }
-            self.keystrokes.push((t, self.typed[i] == self.words[i]));
+            let correct = self.typed[i] == self.words[i];
+            self.keystrokes.push((t, correct));
+            self.blocked = self.block_errors && !correct;
+            if self.blocked {
+                return;
+            }
             if self.typed.len() == self.words.len() {
                 self.end = Some(now);
             } else {
@@ -191,8 +230,12 @@ impl Test {
 
         let pos = self.typed[i].chars().count();
         let correct = self.words[i].chars().nth(pos) == Some(c);
-        self.typed[i].push(c);
         self.keystrokes.push((t, correct));
+        self.blocked = self.block_errors && !correct;
+        if self.blocked {
+            return;
+        }
+        self.typed[i].push(c);
         // The last word ends the test without a trailing space, like monkeytype.
         if self.typed.len() == self.words.len() && self.typed[i] == self.words[i] {
             self.end = Some(now);
@@ -218,6 +261,7 @@ impl Test {
         if self.finished() {
             return;
         }
+        self.blocked = false;
         let i = self.typed.len() - 1;
         if self.is_zen() {
             // Free text: back over the space into any word.
@@ -419,6 +463,40 @@ mod tests {
         // A mistake still moves the caret.
         t.type_char('x', at(2000));
         assert_eq!(t.pace_gap(60.0, at(2000)), Some(-2));
+    }
+
+    #[test]
+    fn blocked_errors_wait_for_the_right_key() {
+        let mut t = test(&["ab", "cd"], Limit::Words(2));
+        t.block_errors = true;
+        let start = Instant::now();
+        type_str(&mut t, "axb", start, 100);
+        assert_eq!(t.typed, vec!["ab"]);
+        assert!(!t.blocked(), "the right key clears it");
+        // A space before the word is done is refused too, and so is a letter past its end.
+        t.type_char('e', start);
+        assert!(t.blocked());
+        assert_eq!(
+            t.next_key(),
+            Some(Next::Char(' ')),
+            "the hint keeps the expected key"
+        );
+        type_str(&mut t, " cd", start, 100);
+        assert!(t.finished());
+        let s = t.stats(start + Duration::from_millis(400));
+        assert_eq!((s.correct_chars, s.incorrect_chars), (5, 0));
+        assert!(
+            (s.accuracy - 5.0 * 100.0 / 7.0).abs() < 1e-9,
+            "refused keys count against accuracy"
+        );
+
+        let mut t = test(&["ab", "cd"], Limit::Words(2));
+        t.block_errors = true;
+        type_str(&mut t, "a ", start, 10);
+        assert_eq!(t.typed, vec!["a"], "space refused in an unfinished word");
+        assert!(t.blocked());
+        t.backspace();
+        assert!(!t.blocked());
     }
 
     #[test]
