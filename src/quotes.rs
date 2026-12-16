@@ -34,6 +34,26 @@ impl Quote {
     fn chars(&self) -> usize {
         self.words.iter().map(|w| w.chars().count() + 1).sum::<usize>() - 1
     }
+
+    /// The length filter it falls in (never `All`).
+    pub fn length(&self) -> Length {
+        [Length::Short, Length::Medium]
+            .into_iter()
+            .find(|l| l.fits(self))
+            .unwrap_or(Length::Long)
+    }
+
+    /// Its first words, cut to about `max` characters with `…` when there is more.
+    pub fn preview(&self, max: usize) -> String {
+        let text = self.words.join(" ");
+        if text.chars().count() <= max {
+            return text;
+        }
+        // One more character, so a word ending right at `max` is kept.
+        let cut: String = text.chars().take(max + 1).collect();
+        let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
+        format!("{}…", cut.trim_end_matches([',', ';', ':']))
+    }
 }
 
 /// Length filter, stored as the record's `mode_value` (its index in `ALL`).
@@ -62,7 +82,7 @@ impl Length {
         Length::ALL.get(n as usize).copied().unwrap_or(Length::All)
     }
 
-    fn fits(self, quote: &Quote) -> bool {
+    pub fn fits(self, quote: &Quote) -> bool {
         let n = quote.chars();
         match self {
             Length::All => true,
@@ -127,6 +147,41 @@ fn entries(file: &str) -> Vec<Vec<&str>> {
     }
     out.retain(|e| !e.is_empty());
     out
+}
+
+/// Indexes of the quotes whose text or source holds every word of `query`, in file order.
+/// Case and accents don't matter: `goethe faust`, `naufragar`, `cancao` all find theirs.
+pub fn search(quotes: &[Quote], query: &str) -> Vec<usize> {
+    let terms: Vec<String> = query.split_whitespace().map(fold).collect();
+    quotes
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| {
+            let hay = fold(&format!("{} {}", q.words.join(" "), q.source));
+            terms.iter().all(|t| hay.contains(t.as_str()))
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Lowercase without the accents of the built-in languages (`Übermenschen` → `ubermenschen`).
+/// shortcut: a hand-written table, not Unicode decomposition; extend it if a user list needs more.
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            '’' => '\'',
+            c => c,
+        })
+        .collect()
 }
 
 /// A random quote of that length, other than the one with key `avoid` when there is a choice.
@@ -201,6 +256,29 @@ mod tests {
         assert_eq!(language("german_10k"), "german");
         assert_eq!(language("spanish"), "spanish");
         assert_eq!(language("my_list"), "english");
+    }
+
+    #[test]
+    fn search_by_words_or_author_ignoring_case_and_accents() {
+        let quotes = parse(
+            "Être ou ne pas être.\n-- Shakespeare, Hamlet\n\nÜber allen Gipfeln ist Ruh.\n-- Goethe, Wandrers Nachtlied",
+        );
+        assert_eq!(search(&quotes, "etre"), [0]);
+        assert_eq!(search(&quotes, "GOETHE"), [1]);
+        assert_eq!(search(&quotes, "uber ruh"), [1], "every word must match");
+        assert_eq!(search(&quotes, "hamlet ruh"), Vec::<usize>::new());
+        assert_eq!(search(&quotes, "  "), [0, 1], "an empty query keeps them all");
+    }
+
+    #[test]
+    fn length_and_preview() {
+        let quotes = load("italian");
+        let inferno = &quotes[0];
+        assert_eq!(inferno.length(), Length::Medium);
+        assert_eq!(inferno.preview(200), inferno.words.join(" "));
+        assert_eq!(inferno.preview(30), "Nel mezzo del cammin di nostra…");
+        assert_eq!(quotes[1].length(), Length::Long);
+        assert!(load("english").iter().all(|q| q.length().fits(q)));
     }
 
     #[test]

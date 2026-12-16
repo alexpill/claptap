@@ -224,6 +224,7 @@ fn draw_palette(f: &mut Frame, app: &App, view: &PaletteView, area: Rect) {
             "" => "project gutenberg · any language".into(),
             lang => format!("project gutenberg · {lang}"),
         },
+        PaletteList::Quotes(lang) => format!("quotes · {}", App::quote_lang(*lang)),
     };
     let block = panel(t, &title)
         .border_style(Style::new().fg(t.normal))
