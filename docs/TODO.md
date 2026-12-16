@@ -71,7 +71,7 @@ The short list, in suggested order. Each item lives in its phase below with the 
     within the batch being decorated, since earlier words of a time test may be on screen.
 - [x] German noun capitals with punctuation on, once lists have them (phase 1 item)
   - Nothing to do: `decorate` only capitalizes sentence starts and never lowercases.
-- [ ] Personal bests (phase 3) keyed on punctuation / numbers too
+- [x] Personal bests (phase 3) keyed on punctuation / numbers too
 - [x] Quote mode (built-in quotes file per language, quote length filter): real sentences with
       capitals and punctuation instead of random words
   - `quotes/<lang>.txt`, one quote per paragraph, **public-domain sources only** (old books,
@@ -259,7 +259,11 @@ the network goes through the system's `curl` (`src/gutenberg.rs`), no HTTP/TLS c
 - [ ] `claptap stats` subcommand and a stats screen reachable from the app
 - [ ] btop-style dashboard: WPM over sessions graph (with moving average), accuracy graph
 - [ ] Breakdown table by language × mode: runs, best, average, last 10 average
-- [ ] Personal bests per mode/lang, "new PB" banner on the results screen
+- [x] Personal bests per mode/lang, "new PB" banner on the results screen
+  - `src/stats.rs` (`compare`): key = mode, length, word list, punctuation, numbers; quotes per
+    quote key, stratagems per round length, none for zen and text. Read from the history when a
+    run ends; a tie isn't a new best.
+- [ ] Personal bests in the stats dashboard, and a list of every PB (per key) once it exists
 - [ ] Filters: language, mode, period (today / 7d / 30d / all)
 - [ ] Activity heatmap (runs per day), like a GitHub contribution graph
 - [ ] Store per-second samples in the record (optional field) to replay graphs of past runs

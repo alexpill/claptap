@@ -14,6 +14,7 @@ use crate::palette;
 use crate::quotes::{self, Quote};
 use crate::settings::{self, Field, SaveError};
 use crate::state::State;
+use crate::stats;
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
 use crate::theme::Theme;
@@ -145,6 +146,8 @@ pub struct App {
     pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
     pub error: Option<String>,
+    /// The last finished run against the personal best, shown on the results screen.
+    pub pb: Option<stats::Pb>,
     /// Cursor position in the config bar while it has focus.
     pub menu: Option<usize>,
     /// Keyboard layout, index into `LAYOUTS`.
@@ -328,6 +331,7 @@ impl App {
             config_read_only: false,
             unsaved: None,
             history_path: None,
+            pb: None,
             books_path: None,
             langs: words::available(words_dir.as_deref()),
             words_dir,
@@ -1437,7 +1441,12 @@ impl App {
                 Screen::StratagemResults(s)
             }
         };
+        self.pb = None;
         if let Some(path) = &self.history_path {
+            // shortcut: reads the whole history at each run's end; keep the bests in memory if it gets slow.
+            if let Ok((previous, _)) = history::read_from(path) {
+                self.pb = stats::compare(&previous, &record);
+            }
             self.error = history::append(path, &record)
                 .err()
                 .map(|e| format!("history not saved: {e}"));
@@ -2162,10 +2171,23 @@ mod tests {
             }
         }
         assert!(matches!(app.screen, Screen::Results(_)));
+        assert_eq!(app.pb, Some(stats::Pb::First));
         let (records, skipped) = history::read_from(&path).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!((records.len(), skipped), (1, 0));
         assert_eq!((records[0].mode.as_str(), records[0].mode_value), ("words", 10));
+        // The second run compares with the first one.
+        press(&mut app, KeyCode::Tab);
+        for i in 0..10 {
+            type_word(&mut app);
+            if i < 9 {
+                press(&mut app, KeyCode::Char(' '));
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(matches!(
+            app.pb,
+            Some(stats::Pb::New { .. } | stats::Pb::Behind { .. })
+        ));
     }
 
     #[test]

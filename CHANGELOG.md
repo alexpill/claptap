@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Personal bests: the results screen shows a new personal best (and by how much), or your
+  best with the same mode, length, word list, punctuation and numbers. Quotes compete per
+  quote, stratagem rounds per length; zen and text runs have none. Read from `history.jsonl`,
+  nothing new is stored.
 - Quote mode (`--quote [all|short|medium|long]`, `quote` in the option bar, `mode = "quote"`):
   type a sentence from a public-domain book, in English, French, German, Spanish, Italian or
   Portuguese (the word list's language, cycled by the language item). Each quote was checked against its Project Gutenberg text

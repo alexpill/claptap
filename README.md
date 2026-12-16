@@ -19,7 +19,8 @@ history of every run.
   from Project Gutenberg can be searched and downloaded from the command line
 - **Results with a graph**: wpm, raw, accuracy, consistency, and a braille chart of your speed
   and errors second by second
-- **History**: every finished test is appended to a plain JSONL file you own
+- **History and personal bests**: every finished test is appended to a plain JSONL file you
+  own; the results show your best with the same settings, or a new one
 - **Word lists**: English, French, German, Spanish, Italian and Portuguese (200, 1k and 10k
   most common words), or your own lists
 - **Punctuation and numbers**: capitals, marks, quotes and numbers mixed into the words, with
@@ -183,7 +184,9 @@ Custom word lists: put whitespace-separated words in `~/.config/claptap/words/<n
 list. Built-in lists come from [wordfreq](words/README.md) (CC-BY-SA 4.0).
 
 Every finished test is appended to `~/.local/share/claptap/history.jsonl` (abandoned tests are
-not saved).
+not saved). The results screen compares the run with your personal best from that file: same
+mode, length, word list, punctuation and numbers (the same quote in quote mode, the same round
+length for stratagems; zen and text runs have none).
 
 claptap starts where you left it: the mode, length, word list and punctuation / numbers of the
 last run, and the recent command palette entries, are kept in `~/.local/share/claptap/state.json`. They come before `config.toml`, and

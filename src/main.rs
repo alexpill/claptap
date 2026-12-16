@@ -10,6 +10,7 @@ mod palette;
 mod quotes;
 mod settings;
 mod state;
+mod stats;
 mod stratagem;
 mod text;
 mod theme;

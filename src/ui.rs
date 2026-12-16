@@ -16,6 +16,7 @@ use crate::display::{self, BIG_HEIGHT, Caret};
 use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
 use crate::quotes;
 use crate::settings;
+use crate::stats::Pb;
 use crate::stratagem::{self, Drill, DrillStats};
 use crate::theme::Theme;
 use crate::typing::{Next, Stats, Test};
@@ -107,9 +108,9 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
         (Screen::Playing, Game::Stratagem(drill)) => draw_stratagem(f, t, drill, body, now),
         (Screen::Results(stats), _) => {
             let source = app.quote.as_ref().filter(|_| app.mode == Mode::Quote);
-            draw_results(f, t, stats, source.map(|q| q.source.as_str()), body)
+            draw_results(f, t, stats, app.pb, source.map(|q| q.source.as_str()), body)
         }
-        (Screen::StratagemResults(stats), _) => draw_stratagem_results(f, t, stats, body),
+        (Screen::StratagemResults(stats), _) => draw_stratagem_results(f, t, stats, app.pb, body),
     }
 
     let vim = app.config.vim_mode;
@@ -1045,14 +1046,47 @@ fn line<'a>(name: &'a str, color: Color, data: &'a [(f64, f64)]) -> Dataset<'a> 
         .data(data)
 }
 
+/// The run against the personal best with the same settings, under the summary.
+fn draw_pb(f: &mut Frame, t: &Theme, pb: Option<Pb>, unit: &str, value: f64, area: Rect) {
+    // Small gaps need a decimal: 85.4 vs 85.2 would read "+0".
+    let diff = |d: f64| {
+        if d < 1.0 {
+            format!("{d:.1}")
+        } else {
+            format!("{d:.0}")
+        }
+    };
+    let line = match pb {
+        None => return,
+        Some(Pb::First) => Line::from(
+            "★ first run with these settings: new personal best"
+                .fg(t.normal)
+                .bold(),
+        ),
+        Some(Pb::New { previous }) => Line::from(vec![
+            "★ new personal best".fg(t.normal).bold(),
+            format!("  +{} {unit} over {previous:.0}", diff(value - previous)).fg(t.dim),
+        ]),
+        Some(Pb::Behind { best }) if value >= best => {
+            Line::from(format!("personal best {best:.0} {unit}  (tied)").fg(t.dim))
+        }
+        Some(Pb::Behind { best }) => {
+            Line::from(format!("personal best {best:.0} {unit}  ({} to go)", diff(best - value)).fg(t.dim))
+        }
+    };
+    f.render_widget(Paragraph::new(line).alignment(Alignment::Center), area);
+}
+
 /// `source`: the quote's author and title, in quote mode.
-fn draw_results(f: &mut Frame, t: &Theme, stats: &Stats, source: Option<&str>, area: Rect) {
-    let [top, quote, bottom] = Layout::vertical([
+fn draw_results(f: &mut Frame, t: &Theme, stats: &Stats, pb: Option<Pb>, source: Option<&str>, area: Rect) {
+    let [top, pb_area, quote, bottom] = Layout::vertical([
         Constraint::Length(4),
+        Constraint::Length(u16::from(pb.is_some())),
         Constraint::Length(u16::from(source.is_some())),
         Constraint::Fill(1),
     ])
     .areas(area);
+    draw_pb(f, t, pb, "wpm", stats.wpm, pb_area);
     if let Some(source) = source {
         let line = Line::from(format!("— {source}")).fg(t.dim).italic();
         f.render_widget(Paragraph::new(line).alignment(Alignment::Center), quote);
@@ -1099,8 +1133,14 @@ fn draw_results(f: &mut Frame, t: &Theme, stats: &Stats, source: Option<&str>, a
     );
 }
 
-fn draw_stratagem_results(f: &mut Frame, t: &Theme, stats: &DrillStats, area: Rect) {
-    let [top, bottom] = Layout::vertical([Constraint::Length(4), Constraint::Fill(1)]).areas(area);
+fn draw_stratagem_results(f: &mut Frame, t: &Theme, stats: &DrillStats, pb: Option<Pb>, area: Rect) {
+    let [top, pb_area, bottom] = Layout::vertical([
+        Constraint::Length(4),
+        Constraint::Length(u16::from(pb.is_some())),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    draw_pb(f, t, pb, "per min", stats.per_minute, pb_area);
     summary(
         f,
         t,
