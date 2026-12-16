@@ -91,6 +91,8 @@ The short list, in suggested order. Each item lives in its phase below with the 
     (`quotes::search`). The pick switches the language and, when the length filter wouldn't
     hold it, the length to "all"; the next restart is random again.
 - [ ] Quote mode: race your ghost
+  - The average-speed ghost exists: `pace = "pb"` on a quote races your best wpm on that quote.
+    What's left is the real replay below.
   - On a quote you already typed with a saved score, a ghost caret replays
     your best run on it so you race against yourself (same idea as the pace caret below, keyed
     on the quote). Technical choice to settle: a ghost at the run's average speed (only needs
@@ -104,7 +106,13 @@ The short list, in suggested order. Each item lives in its phase below with the 
   - `src/state.rs`: mode, length, word list, punctuation, numbers (config < state < flags). A
     text session keeps the mode before it; values that no longer fit (deleted list) are skipped.
 - [x] Recent command palette entries in `state.json` too, so the palette remembers them between runs
-- [ ] Pace caret: a ghost cursor moving at your personal best (per mode/lang) or a fixed wpm (`pace = "pb" | 80`)
+- [x] Pace caret: a ghost cursor moving at your personal best (per mode/lang) or a fixed wpm (`pace = "pb" | 80`)
+  - `pace = "off" | "pb" | <wpm>` in config, settings screen and palette. `Test::pace_position`
+    turns the speed into a (word, character) from the first keystroke; drawn as a `dim`
+    background (reversed without colors). `pb` is `stats::best` for the test's settings, read
+    at each restart; on a quote that's the best run on that quote. Off in zen and stratagem.
+- [ ] Pace caret: show "ahead / behind by N chars" next to the live stats, or the pb's value in the
+      typing panel title, so you know which speed you race
 - [ ] Errors: let them through or block on them (`errors` setting, to think through before building)
   - `allow` (today): a wrong letter is typed and shown, you can go back and fix it or leave it.
     `block`: a wrong key is counted as an error but the caret doesn't move until the right

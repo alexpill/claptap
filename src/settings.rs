@@ -11,6 +11,7 @@ use crate::config::{self, Config};
 use crate::display::Caret;
 use crate::keyboard::{Guide, LAYOUTS};
 use crate::theme::{self, Colors};
+use crate::typing::Pace;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Field {
@@ -21,6 +22,7 @@ pub enum Field {
     Punctuation,
     Numbers,
     TextResume,
+    Pace,
     Layout,
     Guide,
     VimMode,
@@ -48,6 +50,7 @@ pub const GROUPS: &[(&str, &[Field])] = &[
             Field::Punctuation,
             Field::Numbers,
             Field::TextResume,
+            Field::Pace,
         ],
     ),
     ("keyboard", &[Field::Layout, Field::Guide, Field::VimMode]),
@@ -74,6 +77,7 @@ const TIMES: &[u64] = &[15, 30, 60, 120];
 const WORDS: &[u64] = &[10, 25, 50, 100];
 const LINE_WIDTHS: &[u64] = &[40, 60, 80, 100, 120];
 const LINES: &[u64] = &[1, 2, 3, 4, 5];
+const PACES: &[u64] = &[40, 60, 80, 100, 120];
 const LINE_SPACINGS: &[u64] = &[0, 1, 2];
 
 impl Field {
@@ -87,6 +91,7 @@ impl Field {
             Field::Punctuation => "punctuation",
             Field::Numbers => "numbers",
             Field::TextResume => "text_resume",
+            Field::Pace => "pace",
             Field::Layout => "layout",
             Field::Guide => "guide",
             Field::VimMode => "vim_mode",
@@ -116,6 +121,7 @@ impl Field {
             Field::TextResume => {
                 "--text starts where you stopped on the same text (0 in normal mode: from the start)"
             }
+            Field::Pace => "A second caret to race: your personal best (pb) or a fixed wpm",
             Field::Layout => "Layout of the on-screen keyboard",
             Field::Guide => "Guide under the words at startup (H cycles it while typing)",
             Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
@@ -154,6 +160,7 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::Punctuation => on_off(c.punctuation),
         Field::Numbers => on_off(c.numbers),
         Field::TextResume => on_off(c.text_resume),
+        Field::Pace => c.pace.name(),
         Field::Layout => c.layout.clone(),
         Field::Guide => c.guide.name().into(),
         Field::VimMode => on_off(c.vim_mode),
@@ -203,6 +210,15 @@ pub fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::Words => numbers(WORDS, c.words),
         Field::Lang => langs.to_vec(),
         Field::Layout => LAYOUTS.iter().map(|l| l.name.into()).collect(),
+        Field::Pace => {
+            let wpm = match c.pace {
+                Pace::Wpm(n) => n,
+                _ => PACES[0],
+            };
+            let mut v: Vec<String> = vec!["off".into(), "pb".into()];
+            v.extend(numbers(PACES, wpm));
+            v
+        }
         Field::LineWidth => numbers(LINE_WIDTHS, c.line_width),
         Field::Lines => numbers(LINES, c.lines),
         Field::LineSpacing => numbers(LINE_SPACINGS, c.line_spacing),
@@ -264,6 +280,7 @@ pub fn set(c: &mut Config, f: Field, v: &str) -> bool {
         Field::Punctuation => on.map(|x| c.punctuation = x),
         Field::Numbers => on.map(|x| c.numbers = x),
         Field::TextResume => on.map(|x| c.text_resume = x),
+        Field::Pace => Pace::parse(v).map(|x| c.pace = x),
         Field::Layout => Some(v).map(|x| c.layout = x.to_string()),
         Field::Guide => pick(&Guide::ALL, Guide::name, v).map(|x| c.guide = x),
         Field::VimMode => on.map(|x| c.vim_mode = x),
@@ -315,6 +332,10 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
         Field::Punctuation => c.punctuation.into(),
         Field::Numbers => c.numbers.into(),
         Field::TextResume => c.text_resume.into(),
+        Field::Pace => match c.pace {
+            Pace::Wpm(n) => (n as i64).into(),
+            other => other.name().into(),
+        },
         Field::VimMode => c.vim_mode.into(),
         Field::LineWidth => (c.line_width as i64).into(),
         Field::Lines => (c.lines as i64).into(),
@@ -457,6 +478,26 @@ mod tests {
     }
 
     #[test]
+    fn pace_cycles_through_off_pb_and_speeds() {
+        let mut c = Config::default();
+        cycle(&mut c, Field::Pace, 1, &[]);
+        assert_eq!(c.pace, Pace::Pb);
+        cycle(&mut c, Field::Pace, 1, &[]);
+        assert_eq!(c.pace, Pace::Wpm(40));
+        cycle(&mut c, Field::Pace, -2, &[]);
+        assert_eq!(c.pace, Pace::Off);
+        // A speed from the config file that isn't a preset stays reachable.
+        c.pace = Pace::Wpm(95);
+        cycle(&mut c, Field::Pace, 1, &[]);
+        assert_eq!(c.pace, Pace::Wpm(100));
+        cycle(&mut c, Field::Pace, -1, &[]);
+        assert_eq!(c.pace, Pace::Wpm(80));
+        assert_eq!(line(&c, Field::Pace), "pace = 80");
+        c.pace = Pace::Pb;
+        assert_eq!(line(&c, Field::Pace), "pace = \"pb\"");
+    }
+
+    #[test]
     fn user_themes_are_choices() {
         let mut c = Config::parse("[themes.mine]\nbase = \"nord\"").unwrap();
         c.theme = "dracula".into();
@@ -480,6 +521,7 @@ mod tests {
         c.live_stats = false;
         c.caret = Caret::Underline;
         c.big_digits = true;
+        c.pace = Pace::Wpm(95);
         set_text(&mut c, Field::WordsDir, " ~/my lists ");
         set_text(&mut c, Field::BooksDir, "~/Books");
         let mut text = config::DEFAULT.to_string() + "[themes.mine]\nbase = \"nord\"\n";
