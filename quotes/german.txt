@@ -1,0 +1,90 @@
+# Zitate auf Deutsch: nur gemeinfreie Texte, jedes Wort für Wort gegen seine Project-Gutenberg-
+# Ausgabe geprüft von scripts/check_quotes.py. Ein Zitat pro Absatz; die letzte Zeile ist die
+# Quelle: `-- Autor, Titel (Jahr) [gutenberg <id>]`. Verse werden mit Leerzeichen verbunden.
+
+Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich in seinem Bett zu einem ungeheueren Ungeziefer verwandelt.
+-- Franz Kafka, Die Verwandlung (1915) [gutenberg 22367]
+
+Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich in seinem Bett zu einem ungeheueren Ungeziefer verwandelt. Er lag auf seinem panzerartig harten Rücken und sah, wenn er den Kopf ein wenig hob, seinen gewölbten, braunen, von bogenförmigen Versteifungen geteilten Bauch, auf dessen Höhe sich die Bettdecke, zum gänzlichen Niedergleiten bereit, kaum noch erhalten konnte. Seine vielen, im Vergleich zu seinem sonstigen Umfang kläglich dünnen Beine flimmerten ihm hilflos vor den Augen.
+-- Franz Kafka, Die Verwandlung (1915) [gutenberg 22367]
+
+Jemand mußte Josef K. verleumdet haben, denn ohne daß er etwas Böses getan hätte, wurde er eines Morgens verhaftet.
+-- Franz Kafka, Der Prozess (1925) [gutenberg 69327]
+
+Habe nun, ach! Philosophie,
+Juristerei und Medizin,
+Und leider auch Theologie
+Durchaus studiert, mit heißem Bemühn.
+Da steh ich nun, ich armer Tor!
+Und bin so klug als wie zuvor;
+-- Johann Wolfgang von Goethe, Faust (1808) [gutenberg 2229]
+
+Zwei Seelen wohnen, ach! in meiner Brust,
+Die eine will sich von der andern trennen;
+-- Johann Wolfgang von Goethe, Faust (1808) [gutenberg 2229]
+
+Grau, teurer Freund, ist alle Theorie,
+Und grün des Lebens goldner Baum.
+-- Johann Wolfgang von Goethe, Faust (1808) [gutenberg 2229]
+
+Daß ich erkenne, was die Welt
+Im Innersten zusammenhält,
+-- Johann Wolfgang von Goethe, Faust (1808) [gutenberg 2229]
+
+Ich bin der Geist, der stets verneint!
+Und das mit Recht; denn alles, was entsteht,
+Ist wert, daß es zugrunde geht;
+-- Johann Wolfgang von Goethe, Faust (1808) [gutenberg 2229]
+
+Wie froh bin ich, daß ich weg bin! Bester Freund, was ist das Herz des Menschen!
+-- Johann Wolfgang von Goethe, Die Leiden des jungen Werther (1774) [gutenberg 2407]
+
+Eine wunderbare Heiterkeit hat meine ganze Seele eingenommen, gleich den süßen Frühlingsmorgen, die ich mit ganzem Herzen genieße. Ich bin allein und freue mich meines Lebens in dieser Gegend, die für solche Seelen geschaffen ist wie die meine. Ich bin so glücklich, mein Bester, so ganz in dem Gefühle von ruhigem Dasein versunken, daß meine Kunst darunter leidet.
+-- Johann Wolfgang von Goethe, Die Leiden des jungen Werther (1774) [gutenberg 2407]
+
+Als Zarathustra dreissig Jahr alt war, verliess er seine Heimat und den See seiner Heimat und ging in das Gebirge. Hier genoss er seines Geistes und seiner Einsamkeit und wurde dessen zehn Jahr nicht müde.
+-- Friedrich Nietzsche, Also sprach Zarathustra (1883) [gutenberg 7205]
+
+Ich lehre euch den Übermenschen. Der Mensch ist Etwas, das überwunden werden soll. Was habt ihr gethan, ihn zu überwinden?
+-- Friedrich Nietzsche, Also sprach Zarathustra (1883) [gutenberg 7205]
+
+Ich sage euch: man muss noch Chaos in sich haben, um einen tanzenden Stern gebären zu können.
+-- Friedrich Nietzsche, Also sprach Zarathustra (1883) [gutenberg 7205]
+
+Ich weiß nicht, was soll es bedeuten,
+Daß ich so traurig bin;
+Ein Märchen aus alten Zeiten,
+Das kommt mir nicht aus dem Sinn.
+Die Luft ist kühl und es dunkelt,
+Und ruhig fließt der Rhein;
+Der Gipfel des Berges funkelt
+Im Abendsonnenschein.
+-- Heinrich Heine, Buch der Lieder (1827) [gutenberg 3498]
+
+Du bist wie eine Blume,
+So hold und schön und rein;
+Ich schau dich an, und Wehmut
+Schleicht mir ins Herz hinein.
+-- Heinrich Heine, Buch der Lieder (1827) [gutenberg 3498]
+
+Im wunderschönen Monat Mai,
+Als alle Knospen sprangen,
+Da ist in meinem Herzen
+Die Liebe aufgegangen.
+-- Heinrich Heine, Buch der Lieder (1827) [gutenberg 3498]
+
+Durch diese hohle Gasse muß er kommen;
+Es führt kein andrer Weg nach Küßnacht
+-- Friedrich Schiller, Wilhelm Tell (1804) [gutenberg 77182]
+
+Das Rad an meines Vaters Mühle brauste und rauschte schon wieder recht lustig, der Schnee tröpfelte emsig vom Dache, die Sperlinge zwitscherten und tummelten sich dazwischen; ich saß auf der Türschwelle und wischte mir den Schlaf aus den Augen; mir war so recht wohl in dem warmen Sonnenscheine.
+-- Joseph von Eichendorff, Aus dem Leben eines Taugenichts (1826) [gutenberg 35312]
+
+Wem Gott will rechte Gunst erweisen,
+Den schickt er in die weite Welt,
+Dem will er seine Wunder weisen
+In Berg und Wald und Strom und Feld.
+-- Joseph von Eichendorff, Aus dem Leben eines Taugenichts (1826) [gutenberg 35312]
+
+In Front des schon seit Kurfürst Georg Wilhelm von der Familie von Briest bewohnten Herrenhauses zu Hohen-Cremmen fiel heller Sonnenschein auf die mittagsstille Dorfstraße, während nach der Park- und Gartenseite hin ein rechtwinklig angebauter Seitenflügel einen breiten Schatten erst auf einen weiß und grün quadrierten Fliesengang und dann über diesen hinaus auf ein großes, in seiner Mitte mit einer Sonnenuhr und an seinem Rande mit Canna indica und Rhabarberstauden besetztes Rondell warf.
+-- Theodor Fontane, Effi Briest (1896) [gutenberg 5323]

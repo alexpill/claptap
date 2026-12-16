@@ -12,8 +12,8 @@ history of every run.
 
 - **Time and words modes** (15/30/60/120 s, 10/25/50/100 words) with live wpm and accuracy,
   and **zen mode**: type whatever you want, `esc` ends it
-- **Quote mode**: real sentences from public-domain books (English and French, short, medium
-  or long), each checked word for word against its Project Gutenberg text
+- **Quote mode**: real sentences from public-domain books (English, French, German,
+  Spanish, Italian and Portuguese; short, medium or long), each checked word for word against its Project Gutenberg text
 - **Book mode**: type a `.txt` or `.epub` file over as many sessions as you like, it resumes
   where you stopped; a chapter screen shows your progress and stats per chapter. Free books
   from Project Gutenberg can be searched and downloaded from the command line

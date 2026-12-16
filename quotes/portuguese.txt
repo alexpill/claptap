@@ -1,0 +1,51 @@
+# Citações em português: só textos de domínio público, cada uma verificada palavra por palavra
+# contra a sua edição do Project Gutenberg por scripts/check_quotes.py. Uma citação por
+# parágrafo; a última linha é a fonte: `-- Autor, Título (ano) [gutenberg <id>]`. Os versos são
+# unidos por espaços. As edições antigas guardam a ortografia da época.
+
+As armas e os barões assinalados,
+Que da ocidental praia Lusitana,
+Por mares nunca de antes navegados,
+Passaram ainda além da Taprobana,
+-- Luís de Camões, Os Lusíadas (1572) [gutenberg 3333]
+
+As armas e os barões assinalados,
+Que da ocidental praia Lusitana,
+Por mares nunca de antes navegados,
+Passaram ainda além da Taprobana,
+Em perigos e guerras esforçados,
+Mais do que prometia a força humana,
+E entre gente remota edificaram
+Novo Reino, que tanto sublimaram;
+-- Luís de Camões, Os Lusíadas (1572) [gutenberg 3333]
+
+Cantando espalharei por toda parte,
+Se a tanto me ajudar o engenho e arte.
+-- Luís de Camões, Os Lusíadas (1572) [gutenberg 3333]
+
+Esta é a ditosa pátria minha amada,
+A qual se o Céu me dá que eu sem perigo
+Torne, com esta empresa já acabada,
+Acabe-se esta luz ali comigo.
+-- Luís de Camões, Os Lusíadas (1572) [gutenberg 3333]
+
+Uma noite destas, vindo da cidade para o Engenho Novo, encontrei no trem da Central um rapaz aqui do bairro, que eu conheço de vista e de chapéo.
+-- Machado de Assis, Dom Casmurro (1899) [gutenberg 55752]
+
+Uma noite destas, vindo da cidade para o Engenho Novo, encontrei no trem da Central um rapaz aqui do bairro, que eu conheço de vista e de chapéo. Comprimentou-me, sentou-se ao pé de mim, falou da lua e dos ministros, e acabou recitando-me versos. A viagem era curta, e os versos póde ser que não fossem inteiramente maus.
+-- Machado de Assis, Dom Casmurro (1899) [gutenberg 55752]
+
+Algum tempo hesitei se devia abrir estas memorias pelo principio ou pelo fim, isto é, se poria em primeiro logar o meu nascimento ou a minha morte.
+-- Machado de Assis, Memórias Póstumas de Brás Cubas (1881) [gutenberg 54829]
+
+eu não sou propriamente um autor defunto, mas um defunto autor, para quem a campa foi outro berço;
+-- Machado de Assis, Memórias Póstumas de Brás Cubas (1881) [gutenberg 54829]
+
+Ao vencido, odio ou compaixão; ao vencedor, as batatas.
+-- Machado de Assis, Quincas Borba (1891) [gutenberg 55682]
+
+A casa que os Maias vieram habitar em Lisboa, no outono de 1875, era conhecida na visinhança da rua de S. Francisco de Paula, e em todo o bairro das Janellas Verdes, pela casa do Ramalhete ou simplesmente o Ramalhete.
+-- Eça de Queirós, Os Maias (1888) [gutenberg 40409]
+
+Tinham dado onze horas no cuco da sala de jantar. Jorge fechou o volume de Luiz Figuier que estivera folheando devagar, estirado na velha voltaire de marroquim escuro, espreguiçou-se, bocejou e disse:
+-- Eça de Queirós, O Primo Basílio (1878) [gutenberg 42942]

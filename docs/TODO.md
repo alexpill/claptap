@@ -80,7 +80,11 @@ The short list, in suggested order. Each item lives in its phase below with the 
     each, checked word for word against their Gutenberg text by `scripts/check_quotes.py`.
     The language follows the word list (`french_1k` → french, english when there are none).
     Records carry the quote's key (optional `quote` field), ready for the ghost below.
-- [ ] More quotes: German, Spanish, Italian, Portuguese files, and more long ones in French
+- [x] More quotes: German, Spanish, Italian, Portuguese files, and more long ones in French
+  - 12 to 20 quotes per new language, three more long French ones (Stendhal, Hugo). Old
+    editions keep their spelling (`chapéo`, `daß`): the checker needs the Gutenberg text as is.
+- [ ] More quotes per language (~20 each), e.g. Grimm or Kleist in German, Calderón in Spanish,
+      Verga in Italian, Pessoa in Portuguese, once a public-domain Gutenberg edition is found
 - [ ] Quote search: pick a quote by author or words (command palette sub-list)
 - [ ] Quote mode: race your ghost
   - On a quote you already typed with a saved score, a ghost caret replays
