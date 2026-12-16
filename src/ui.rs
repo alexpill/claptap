@@ -519,6 +519,15 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
                     stat("acc", format!("{:.0}%", test.live_accuracy())),
                 ]
                 .concat()
+                .into_iter()
+                .chain(
+                    app.pace_wpm()
+                        .and_then(|wpm| test.pace_gap(wpm, now))
+                        .filter(|_| !test.finished())
+                        .into_iter()
+                        .flat_map(|gap| stat("pace", format!("{gap:+}"))),
+                )
+                .collect::<Vec<_>>()
             });
             [live.unwrap_or_default(), stat(label, value).to_vec()].concat()
         }
@@ -597,7 +606,11 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
     .areas(mid);
 
     let title = if test.started() { "typing" } else { "start typing" };
-    let block = panel(t, title).padding(ratatui::widgets::Padding::horizontal(1));
+    let title = match app.pace_label() {
+        Some(pace) => format!("{title} · {pace}"),
+        None => title.to_string(),
+    };
+    let block = panel(t, &title).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
     let pace = app.pace_wpm().and_then(|wpm| test.pace_position(wpm, now));
     let (lines, (cursor_line, cursor_col)) =

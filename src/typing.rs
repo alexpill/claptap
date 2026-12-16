@@ -276,11 +276,10 @@ impl Test {
     /// (word, character in it), the word's length meaning the space after it. `None` before the
     /// first keystroke, once finished, or past the last word.
     pub fn pace_position(&self, wpm: f64, now: Instant) -> Option<(usize, usize)> {
-        if !self.started() || self.finished() || self.is_zen() {
+        if self.finished() {
             return None;
         }
-        // Same unit as `wpm()`: five characters, spaces included, per word.
-        let mut chars = (wpm * 5.0 / 60.0 * self.elapsed(now)) as usize;
+        let mut chars = self.pace_chars(wpm, now)?;
         for (i, word) in self.words.iter().enumerate() {
             let len = word.chars().count();
             if chars < len || (chars == len && i + 1 < self.words.len()) {
@@ -289,6 +288,25 @@ impl Test {
             chars -= (len + 1).min(chars);
         }
         None
+    }
+
+    /// Characters, spaces included, a caret at `wpm` has gone through since the first keystroke.
+    fn pace_chars(&self, wpm: f64, now: Instant) -> Option<usize> {
+        if !self.started() || self.is_zen() {
+            return None;
+        }
+        // Same unit as `wpm()`: five characters, spaces included, per word.
+        Some((wpm * 5.0 / 60.0 * self.elapsed(now)) as usize)
+    }
+
+    /// How many characters the caret is ahead of (positive) or behind (negative) the pace caret.
+    /// Mistakes count as progress, like the caret's place on the screen.
+    pub fn pace_gap(&self, wpm: f64, now: Instant) -> Option<i64> {
+        let pace = self.pace_chars(wpm, now)?;
+        let current = self.typed.len() - 1;
+        let done: usize = self.words[..current].iter().map(|w| w.chars().count() + 1).sum();
+        let caret = done + self.typed[current].chars().count();
+        Some(caret as i64 - pace as i64)
     }
 
     pub fn live_wpm(&self, now: Instant) -> f64 {
@@ -386,6 +404,21 @@ mod tests {
         assert_eq!(t.pace_position(120.0, at(1100)), None);
         type_str(&mut t, "ello world", at(10), 10);
         assert_eq!(t.pace_position(60.0, at(200)), None, "finished");
+    }
+
+    #[test]
+    fn pace_gap_counts_characters_ahead_or_behind() {
+        let mut t = test(&["hello", "world"], Limit::Words(2));
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(t.pace_gap(60.0, start), None, "not started");
+        // 7 characters (with the space) in 0.6 s against 5 a second: 4 ahead.
+        type_str(&mut t, "hello w", start, 100);
+        assert_eq!(t.pace_gap(60.0, at(600)), Some(4));
+        assert_eq!(t.pace_gap(60.0, at(2000)), Some(-3));
+        // A mistake still moves the caret.
+        t.type_char('x', at(2000));
+        assert_eq!(t.pace_gap(60.0, at(2000)), Some(-2));
     }
 
     #[test]
