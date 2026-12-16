@@ -85,7 +85,11 @@ The short list, in suggested order. Each item lives in its phase below with the 
     editions keep their spelling (`chapéo`, `daß`): the checker needs the Gutenberg text as is.
 - [ ] More quotes per language (~20 each), e.g. Grimm or Kleist in German, Calderón in Spanish,
       Verga in Italian, Pessoa in Portuguese, once a public-domain Gutenberg edition is found
-- [ ] Quote search: pick a quote by author or words (command palette sub-list)
+- [x] Quote search: pick a quote by author or words (command palette sub-list)
+  - `quote…` lists the quotes of the word list's language (`tab` cycles), hint: author and
+    length. Every query word must appear in the text or source, case and accents folded
+    (`quotes::search`). The pick switches the language and, when the length filter wouldn't
+    hold it, the length to "all"; the next restart is random again.
 - [ ] Quote mode: race your ghost
   - On a quote you already typed with a saved score, a ghost caret replays
     your best run on it so you race against yourself (same idea as the pace caret below, keyed

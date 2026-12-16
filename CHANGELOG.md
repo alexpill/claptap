@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
   Portuguese (the word list's language, cycled by the language item). Each quote was checked against its Project Gutenberg text
   (`scripts/check_quotes.py`); the results show its author and title. Saved as `mode = "quote"`
   with the length filter as `mode_value` and the quote's key in a new optional `quote` field.
+  `quote…` in the command palette picks one by its words or author (case and accents don't
+  matter, `tab` changes the language).
 - Command palette: `:` in normal mode, fuzzy search over every mode, length, setting and
   action (restart, chapters, help, quit); `theme…`, `layout…` and the like open their choices,
   themes preview while you move; recent commands come first. `open book…` lists the books in

@@ -138,6 +138,8 @@ pub struct App {
     text_next: Option<usize>,
     /// The quote being typed in quote mode.
     pub quote: Option<Quote>,
+    /// The quote the next restart types instead of a random one (picked in the palette).
+    quote_next: Option<Quote>,
     /// Punctuation and numbers in the words; the config bar toggles them for the session.
     pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
@@ -207,6 +209,10 @@ pub enum Command {
     Search(String),
     /// Downloads a Project Gutenberg book, then types it.
     Download(u32),
+    /// Opens the quote search.
+    Quotes,
+    /// Types a built-in quote: its language and key.
+    Quote(String, String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -226,6 +232,8 @@ pub enum PaletteList {
     /// The `.epub` and `.txt` files in `books_dir`.
     Books,
     Gutenberg(GutenbergSearch),
+    /// The built-in quotes of a language (index into `quotes::languages()`).
+    Quotes(usize),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -263,6 +271,9 @@ pub enum JobDone {
 // shortcut: for this run only; save them with the other state (phase 2, state.json) if wanted.
 const RECENT: usize = 5;
 
+/// Characters of a quote shown in the palette's quote list; the author goes on the right.
+const QUOTE_PREVIEW: usize = 44;
+
 /// Chapter screen (`c` in normal mode, text mode with chapters).
 pub struct ChapterView {
     pub cursor: usize,
@@ -296,6 +307,7 @@ impl App {
             text_start: 0,
             text_next: None,
             quote: None,
+            quote_next: None,
             extras: Extras {
                 punctuation: config.punctuation,
                 numbers: config.numbers,
@@ -387,7 +399,10 @@ impl App {
             Mode::Quote => {
                 let all = quotes::load(quotes::language(&self.lang));
                 let avoid = self.quote.as_ref().map(|q| q.key.as_str());
-                self.quote = quotes::pick(&all, quotes::Length::from_value(self.length), avoid).cloned();
+                self.quote = self
+                    .quote_next
+                    .take()
+                    .or_else(|| quotes::pick(&all, quotes::Length::from_value(self.length), avoid).cloned());
                 match &self.quote {
                     Some(q) => Game::Typing(Test::new(q.words.clone(), Limit::Words(q.words.len()))),
                     None => Game::Typing(Test::zen()),
@@ -565,6 +580,17 @@ impl App {
                     })
                     .collect();
             }
+            PaletteList::Quotes(lang) => {
+                let lang = Self::quote_lang(*lang);
+                return quotes::load(lang)
+                    .into_iter()
+                    .map(|q| {
+                        let author = q.source.split(',').next().unwrap_or_default();
+                        let hint = format!("{author} · {}", q.length().name());
+                        entry(q.preview(QUOTE_PREVIEW), hint, Command::Quote(lang.into(), q.key))
+                    })
+                    .collect();
+            }
             PaletteList::Gutenberg(search) => {
                 let query = view.query.trim();
                 let lang = match GUTENBERG_LANGS[search.lang] {
@@ -616,6 +642,11 @@ impl App {
                 Command::TextStart,
             ));
         }
+        out.push(entry(
+            "quote…".into(),
+            quotes::language(&self.lang).into(),
+            Command::Quotes,
+        ));
         let books = c.books_dir().map(|d| settings::tilde(&d)).unwrap_or_default();
         out.push(entry("open book…".into(), books, Command::Books));
         out.push(entry(
@@ -651,6 +682,8 @@ impl App {
             // The query is what gets searched, not a filter.
             PaletteList::Gutenberg(_) => (0..entries.len()).collect(),
             PaletteList::Main if empty => palette::recent_first(&labels, &self.recent),
+            // Words anywhere in the quote or its source, not only in the preview shown.
+            PaletteList::Quotes(lang) => quotes::search(&quotes::load(Self::quote_lang(*lang)), &view.query),
             _ if empty => (0..entries.len()).collect(),
             _ => palette::filter(&labels, &view.query),
         };
@@ -665,6 +698,7 @@ impl App {
                 None => "no books folder: set books_dir".into(),
             }),
             PaletteList::Gutenberg(_) => Some("type a title or an author · tab: language".into()),
+            PaletteList::Quotes(_) => Some("type words or an author · tab: language".into()),
             _ => None,
         };
         let choices = matches!(list, PaletteList::Choices(_));
@@ -680,6 +714,36 @@ impl App {
         {
             view.cursor = cursor;
         }
+    }
+
+    /// A quote language by its index in `quotes::languages()`.
+    pub fn quote_lang(i: usize) -> &'static str {
+        quotes::languages().nth(i).unwrap_or("english")
+    }
+
+    /// Types the quote with that key: switches to quote mode and to its language, and to the
+    /// "all" length when the current filter wouldn't hold it, so the record stays truthful.
+    fn type_quote(&mut self, lang: &str, key: &str) {
+        let Some(quote) = quotes::load(lang).into_iter().find(|q| q.key == key) else {
+            return;
+        };
+        if quotes::language(&self.lang) != lang {
+            match words::load(lang, self.words_dir.as_deref()) {
+                Ok(list) => (self.lang, self.list) = (lang.to_string(), list),
+                Err(e) => {
+                    self.error = Some(e);
+                    return;
+                }
+            }
+        }
+        if self.mode != Mode::Quote {
+            (self.mode, self.length) = (Mode::Quote, self.default_length(Mode::Quote));
+        }
+        if !quotes::Length::from_value(self.length).fits(&quote) {
+            self.length = 0;
+        }
+        self.quote_next = Some(quote);
+        self.restart();
     }
 
     /// The Gutenberg search, in the language of the current word list when it has one.
@@ -799,6 +863,14 @@ impl App {
                     view.cursor = 0;
                 }
             }
+            KeyCode::Tab | KeyCode::BackTab if matches!(view.list, PaletteList::Quotes(_)) => {
+                if let PaletteList::Quotes(lang) = &mut view.list {
+                    let n = quotes::languages().count();
+                    let step = if key.code == KeyCode::Tab { 1 } else { n - 1 };
+                    *lang = (*lang + step) % n;
+                    view.cursor = 0;
+                }
+            }
             KeyCode::Down | KeyCode::Tab => view.cursor = (view.cursor + 1).min(last),
             KeyCode::Char('n') if ctrl => view.cursor = (view.cursor + 1).min(last),
             KeyCode::Up | KeyCode::BackTab => view.cursor = view.cursor.saturating_sub(1),
@@ -830,6 +902,7 @@ impl App {
             Command::Choose(_)
                 | Command::Books
                 | Command::Gutenberg
+                | Command::Quotes
                 | Command::Search(_)
                 | Command::Download(_)
         );
@@ -884,6 +957,15 @@ impl App {
                 self.open_settings(cursor, Some(settings::text_value(&self.config, f)));
             }
             Command::Books => self.open_palette(PaletteList::Books),
+            Command::Quotes => {
+                let current = quotes::language(&self.lang);
+                let lang = quotes::languages().position(|l| l == current).unwrap_or(0);
+                self.open_palette(PaletteList::Quotes(lang));
+            }
+            Command::Quote(lang, key) => {
+                self.type_quote(&lang, &key);
+                back_to_typing(self);
+            }
             Command::Gutenberg => self.open_palette(PaletteList::Gutenberg(self.gutenberg_search())),
             Command::Open(path) => match text::load(&path) {
                 Ok(source) => {
@@ -1517,6 +1599,43 @@ mod tests {
             app.select(Item::Lang);
             assert_eq!(app.lang, lang);
         }
+    }
+
+    #[test]
+    fn palette_quote_search_types_the_chosen_quote() {
+        let mut app = app(Mode::Words, 10);
+        app.lang = "french_1k".into();
+        app.length = 0;
+        app.open_palette(PaletteList::Main);
+        for c in "quote".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert_eq!(app.palette_matches()[0].command, Command::Quotes);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.palette.as_ref().map(|v| v.list.clone()),
+            Some(PaletteList::Quotes(1)),
+            "opens on the word list's language"
+        );
+        // tab: next language; words deep in the quote match, not only the preview shown.
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(App::quote_lang(3), "italian");
+        for c in "naufragar".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let matches = app.palette_matches();
+        assert_eq!(matches.len(), 1);
+        assert!(matches[0].hint.starts_with("Giacomo Leopardi · "));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.palette.is_none());
+        assert_eq!((app.mode, app.lang.as_str()), (Mode::Quote, "italian"));
+        let quote = app.quote.clone().unwrap();
+        assert!(quote.words.iter().any(|w| w == "naufragar"));
+        assert!(quotes::Length::from_value(app.length).fits(&quote));
+        // A restart picks at random again.
+        app.restart();
+        assert_ne!(app.quote, Some(quote));
     }
 
     #[test]
