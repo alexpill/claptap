@@ -186,7 +186,7 @@ Every finished test is appended to `~/.local/share/claptap/history.jsonl` (aband
 not saved).
 
 claptap starts where you left it: the mode, length, word list and punctuation / numbers of the
-last run are kept in `~/.local/share/claptap/state.json`. They come before `config.toml`, and
+last run, and the recent command palette entries, are kept in `~/.local/share/claptap/state.json`. They come before `config.toml`, and
 command-line flags come before both. Delete the file to start from the config again.
 
 ## Development

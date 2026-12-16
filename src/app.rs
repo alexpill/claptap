@@ -268,8 +268,7 @@ pub enum JobDone {
     Download(Result<PathBuf, String>),
 }
 
-/// Recent palette commands kept for the empty query.
-// shortcut: for this run only; save them with the other state (phase 2, state.json) if wanted.
+/// Recent palette commands kept for the empty query (and in `state.json`).
 const RECENT: usize = 5;
 
 /// Characters of a quote shown in the palette's quote list; the author goes on the right.
@@ -365,6 +364,7 @@ impl App {
             lang: Some(self.lang.clone()),
             punctuation: Some(self.extras.punctuation),
             numbers: Some(self.extras.numbers),
+            recent: Some(self.recent.clone()),
         }
     }
 
@@ -381,6 +381,9 @@ impl App {
         }
         if let Some(n) = state.numbers {
             self.extras.numbers = n;
+        }
+        if let Some(recent) = &state.recent {
+            self.recent = recent.iter().take(RECENT).cloned().collect();
         }
         if let Some(mode) = state.mode.filter(|&m| m != Mode::Text) {
             let valid = |n: u64| match mode {
@@ -1593,11 +1596,13 @@ mod tests {
             lang: Some("french".into()),
             punctuation: Some(true),
             numbers: None,
+            recent: Some((0..9).map(|i| i.to_string()).collect()),
         });
         assert_eq!(
             (app.mode, app.length, app.lang.as_str()),
             (Mode::Words, 50, "french")
         );
+        assert_eq!(app.recent, ["0", "1", "2", "3", "4"]);
         assert!(app.extras.punctuation && !app.extras.numbers);
         let Game::Typing(test) = &app.game else { panic!() };
         assert_eq!(test.words.len(), 50);

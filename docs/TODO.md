@@ -103,7 +103,7 @@ The short list, in suggested order. Each item lives in its phase below with the 
   - `state.json` next to `history.jsonl`, written on quit; CLI flags still override it.
   - `src/state.rs`: mode, length, word list, punctuation, numbers (config < state < flags). A
     text session keeps the mode before it; values that no longer fit (deleted list) are skipped.
-- [ ] Recent command palette entries in `state.json` too, so the palette remembers them between runs
+- [x] Recent command palette entries in `state.json` too, so the palette remembers them between runs
 - [ ] Pace caret: a ghost cursor moving at your personal best (per mode/lang) or a fixed wpm (`pace = "pb" | 80`)
 - [ ] Errors: let them through or block on them (`errors` setting, to think through before building)
   - `allow` (today): a wrong letter is typed and shown, you can go back and fix it or leave it.

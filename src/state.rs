@@ -24,6 +24,10 @@ pub struct State {
     pub punctuation: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub numbers: Option<bool>,
+    /// Recent command palette entries, most recent first (labels; ones that no longer exist are
+    /// skipped when the palette lists them).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent: Option<Vec<String>>,
 }
 
 impl State {
@@ -40,6 +44,7 @@ impl State {
             lang: newer.lang.or(self.lang),
             punctuation: newer.punctuation.or(self.punctuation),
             numbers: newer.numbers.or(self.numbers),
+            recent: newer.recent.or(self.recent),
         }
     }
 }
@@ -80,6 +85,7 @@ mod tests {
             lang: Some("french".into()),
             punctuation: Some(true),
             numbers: None,
+            recent: Some(vec!["restart".into()]),
         };
         // A text session: no mode, so the words mode and its length stay.
         let text = State {
@@ -90,6 +96,7 @@ mod tests {
         assert_eq!((merged.mode, merged.length), (Some(Mode::Words), Some(50)));
         assert_eq!(merged.lang.as_deref(), Some("english"));
         assert_eq!(merged.punctuation, Some(true));
+        assert_eq!(merged.recent, Some(vec!["restart".into()]));
         // Zen has no length: the old one goes with the old mode.
         let zen = State {
             mode: Some(Mode::Zen),
@@ -129,9 +136,18 @@ mod tests {
             },
         )
         .unwrap();
+        save(
+            &path,
+            State {
+                recent: Some(vec!["theme…".into(), "quit".into()]),
+                ..State::default()
+            },
+        )
+        .unwrap();
         let saved = read(&path);
         assert_eq!(saved.lang.as_deref(), Some("german"));
         assert_eq!(saved.numbers, Some(true));
+        assert_eq!(saved.recent, Some(vec!["theme…".into(), "quit".into()]));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
