@@ -1,0 +1,50 @@
+# Citas en español: solo textos de dominio público, cada una comprobada palabra por palabra
+# contra su edición de Project Gutenberg por scripts/check_quotes.py. Una cita por párrafo; su
+# última línea es la fuente: `-- Autor, Título (año) [gutenberg <id>]`. Los versos se unen con
+# espacios.
+
+En un lugar de la Mancha, de cuyo nombre no quiero acordarme, no ha mucho tiempo que vivía un hidalgo de los de lanza en astillero, adarga antigua, rocín flaco y galgo corredor.
+-- Miguel de Cervantes, Don Quijote (1605) [gutenberg 2000]
+
+En un lugar de la Mancha, de cuyo nombre no quiero acordarme, no ha mucho tiempo que vivía un hidalgo de los de lanza en astillero, adarga antigua, rocín flaco y galgo corredor. Una olla de algo más vaca que carnero, salpicón las más noches, duelos y quebrantos los sábados, lantejas los viernes, algún palomino de añadidura los domingos, consumían las tres partes de su hacienda.
+-- Miguel de Cervantes, Don Quijote (1605) [gutenberg 2000]
+
+En resolución, él se enfrascó tanto en su letura, que se le pasaban las noches leyendo de claro en claro, y los días de turbio en turbio; y así, del poco dormir y del mucho leer, se le secó el celebro, de manera que vino a perder el juicio.
+-- Miguel de Cervantes, Don Quijote (1605) [gutenberg 2000]
+
+La libertad, Sancho, es uno de los más preciosos dones que a los hombres dieron los cielos; con ella no pueden igualarse los tesoros que encierra la tierra ni el mar encubre; por la libertad, así como por la honra, se puede y debe aventurar la vida, y, por el contrario, el cautiverio es el mayor mal que puede venir a los hombres.
+-- Miguel de Cervantes, Don Quijote (1615) [gutenberg 2000]
+
+cada uno es hijo de sus obras.
+-- Miguel de Cervantes, Don Quijote (1605) [gutenberg 2000]
+
+En esto, descubrieron treinta o cuarenta molinos de viento que hay en aquel campo; y, así como don Quijote los vio, dijo a su escudero:
+-- Miguel de Cervantes, Don Quijote (1605) [gutenberg 2000]
+
+La razón de la sinrazón que a mi razón se hace, de tal manera mi razón enflaquece, que con razón me quejo de la vuestra fermosura.
+-- Miguel de Cervantes, Don Quijote (1605) [gutenberg 2000]
+
+Desocupado lector: sin juramento me podrás creer que quisiera que este libro, como hijo del entendimiento, fuera el más hermoso, el más gallardo y más discreto que pudiera imaginarse.
+-- Miguel de Cervantes, Don Quijote (1605) [gutenberg 2000]
+
+Pues sepa V.M. ante todas cosas que a mí llaman Lázaro de Tormes, hijo de Tomé González y de Antona Pérez, naturales de Tejares, aldea de Salamanca.
+-- Anónimo, Lazarillo de Tormes (1554) [gutenberg 320]
+
+Al aparecer Augusto a la puerta de su casa extendió el brazo derecho, con la mano palma abajo y abierta, y dirigiendo los ojos al cielo quedóse un momento parado en esta actitud estatuaria y augusta. No era que tomaba posesión del mundo exterior, sino era que observaba si llovía.
+-- Miguel de Unamuno, Niebla (1914) [gutenberg 49836]
+
+Un paraguas cerrado es tan elegante como es feo un paraguas abierto.
+-- Miguel de Unamuno, Niebla (1914) [gutenberg 49836]
+
+Se puso el sol. Tras el breve crepúsculo vino tranquila y oscura la noche, en cuyo negro seno murieron poco a poco los últimos rumores de la tierra soñolienta, y el viajero siguió adelante en su camino, apresurando su paso a medida que avanzaba la noche.
+-- Benito Pérez Galdós, Marianela (1878) [gutenberg 17340]
+
+La heroica ciudad dormía la siesta. El viento Sur, caliente y perezoso, empujaba las nubes blanquecinas que se rasgaban al correr hacia el Norte.
+-- Leopoldo Alas, Clarín, La Regenta (1884) [gutenberg 17073]
+
+La heroica ciudad dormía la siesta. El viento Sur, caliente y perezoso, empujaba las nubes blanquecinas que se rasgaban al correr hacia el Norte. En las calles no había más ruido que el rumor estridente de los remolinos de polvo, trapos, pajas y papeles que iban de arroyo en arroyo, de acera en acera, de esquina en esquina revolando y persiguiéndose, como mariposas que se buscan y huyen y que el aire envuelve en sus pliegues invisibles.
+-- Leopoldo Alas, Clarín, La Regenta (1884) [gutenberg 17073]
+
+¿Qué es poesía? ¿Y tú me lo preguntas?
+Poesía... eres tú.
+-- Gustavo Adolfo Bécquer, Rimas (1871) [gutenberg 53552]

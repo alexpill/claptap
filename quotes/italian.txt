@@ -1,0 +1,84 @@
+# Citazioni in italiano: solo testi di pubblico dominio, ognuna verificata parola per parola
+# sulla sua edizione Project Gutenberg da scripts/check_quotes.py. Una citazione per paragrafo;
+# l'ultima riga è la fonte: `-- Autore, Titolo (anno) [gutenberg <id>]`. I versi sono uniti da
+# spazi.
+
+Nel mezzo del cammin di nostra vita
+mi ritrovai per una selva oscura,
+ché la diritta via era smarrita.
+-- Dante Alighieri, Divina Commedia, Inferno I (1321) [gutenberg 1000]
+
+Nel mezzo del cammin di nostra vita
+mi ritrovai per una selva oscura,
+ché la diritta via era smarrita.
+Ahi quanto a dir qual era è cosa dura
+esta selva selvaggia e aspra e forte
+che nel pensier rinova la paura!
+Tant’ è amara che poco è più morte;
+ma per trattar del ben ch’i’ vi trovai,
+dirò de l’altre cose ch’i’ v’ho scorte.
+-- Dante Alighieri, Divina Commedia, Inferno I (1321) [gutenberg 1000]
+
+Per me si va ne la città dolente,
+per me si va ne l’etterno dolore,
+per me si va tra la perduta gente.
+-- Dante Alighieri, Divina Commedia, Inferno III (1321) [gutenberg 1000]
+
+Amor, ch’a nullo amato amar perdona,
+mi prese del costui piacer sì forte,
+che, come vedi, ancor non m’abbandona.
+-- Dante Alighieri, Divina Commedia, Inferno V (1321) [gutenberg 1000]
+
+Considerate la vostra semenza:
+fatti non foste a viver come bruti,
+ma per seguir virtute e canoscenza”.
+-- Dante Alighieri, Divina Commedia, Inferno XXVI (1321) [gutenberg 1000]
+
+l’amor che move il sole e l’altre stelle.
+-- Dante Alighieri, Divina Commedia, Paradiso XXXIII (1321) [gutenberg 1000]
+
+Tanto gentile e tanto onesta pare
+La donna mia, quand’ella altrui saluta,
+Ch’ogni lingua divien tremando muta
+E gli occhi non l’ardiscon di guardare.
+-- Dante Alighieri, La Vita Nuova (1295) [gutenberg 71218]
+
+Quel ramo del lago di Como, che volge a mezzogiorno, tra due catene non interrotte di monti, tutte a seni e a golfi, a seconda dello sporgere e del rientrare di quelli, vien, quasi a un tratto, a ristringersi, e a prender corso e figura di fiume, tra un promontorio a destra, e un'ampia costiera dall'altra parte;
+-- Alessandro Manzoni, I promessi sposi (1840) [gutenberg 45334]
+
+Addio, monti sorgenti dall'acque, ed elevati al cielo; cime inuguali, note a chi è cresciuto tra voi, e impresse nella sua mente, non meno che lo sia l'aspetto de' suoi più familiari;
+-- Alessandro Manzoni, I promessi sposi (1840) [gutenberg 45334]
+
+No, ragazzi, avete sbagliato. C'era una volta un pezzo di legno.
+-- Carlo Collodi, Le avventure di Pinocchio (1883) [gutenberg 52484]
+
+Non era un legno di lusso, ma un semplice pezzo da catasta, di quelli che d'inverno si mettono nelle stufe e nei caminetti per accendere il fuoco e per riscaldare le stanze.
+-- Carlo Collodi, Le avventure di Pinocchio (1883) [gutenberg 52484]
+
+Sempre caro mi fu quest'ermo colle,
+E questa siepe, che da tanta parte
+Dell'ultimo orizzonte il guardo esclude.
+-- Giacomo Leopardi, L'infinito, Canti (1835) [gutenberg 55236]
+
+Sempre caro mi fu quest'ermo colle,
+E questa siepe, che da tanta parte
+Dell'ultimo orizzonte il guardo esclude.
+Ma sedendo e mirando, interminati
+Spazi di là da quella, e sovrumani
+Silenzi, e profondissima quiete
+Io nel pensier mi fìngo; ove per poco
+Il cor non si spaura.
+-- Giacomo Leopardi, L'infinito, Canti (1835) [gutenberg 55236]
+
+Così tra questa
+Immensità s'annega il pensier mio;
+E il naufragar m'è dolce in questo mare.
+-- Giacomo Leopardi, L'infinito, Canti (1835) [gutenberg 55236]
+
+Silvia, rimembri ancora
+Quel tempo della tua vita mortale,
+Quando beltà splendea
+Negli occhi tuoi ridenti e fuggitivi,
+E tu, lieta e pensosa, il limitare
+Di gioventù salivi?
+-- Giacomo Leopardi, A Silvia, Canti (1835) [gutenberg 55236]

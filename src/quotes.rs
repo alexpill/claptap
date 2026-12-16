@@ -11,6 +11,10 @@ use crate::text;
 const BUILT_IN: &[(&str, &str)] = &[
     ("english", include_str!("../quotes/english.txt")),
     ("french", include_str!("../quotes/french.txt")),
+    ("german", include_str!("../quotes/german.txt")),
+    ("italian", include_str!("../quotes/italian.txt")),
+    ("portuguese", include_str!("../quotes/portuguese.txt")),
+    ("spanish", include_str!("../quotes/spanish.txt")),
 ];
 
 /// Most characters in a short quote, then in a medium one; longer ones are long.
@@ -194,7 +198,8 @@ mod tests {
     fn language_of_a_word_list() {
         assert_eq!(language("french_1k"), "french");
         assert_eq!(language("english_10k"), "english");
-        assert_eq!(language("german"), "english", "no german quotes yet");
+        assert_eq!(language("german_10k"), "german");
+        assert_eq!(language("spanish"), "spanish");
         assert_eq!(language("my_list"), "english");
     }
 

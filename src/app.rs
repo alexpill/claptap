@@ -1511,10 +1511,12 @@ mod tests {
         let french = quotes::load("french");
         assert!(french.contains(app.quote.as_ref().unwrap()));
         app.select(Item::Lang);
-        assert_eq!(app.lang, "english");
-        assert!(quotes::load("english").contains(app.quote.as_ref().unwrap()));
-        app.select(Item::Lang);
-        assert_eq!(app.lang, "french");
+        assert_eq!(app.lang, "german");
+        assert!(quotes::load("german").contains(app.quote.as_ref().unwrap()));
+        for lang in ["italian", "portuguese", "spanish", "english", "french"] {
+            app.select(Item::Lang);
+            assert_eq!(app.lang, lang);
+        }
     }
 
     #[test]
