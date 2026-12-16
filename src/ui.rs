@@ -599,8 +599,9 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
     let title = if test.started() { "typing" } else { "start typing" };
     let block = panel(t, title).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
+    let pace = app.pace_wpm().and_then(|wpm| test.pace_position(wpm, now));
     let (lines, (cursor_line, cursor_col)) =
-        word_lines(t, c.caret, test, width as usize, &app.paragraph_breaks());
+        word_lines(t, c.caret, test, pace, width as usize, &app.paragraph_breaks());
     let first = display::first_visible(cursor_line, lines.len(), visible);
     let mut shown = Vec::new();
     for line in lines.into_iter().skip(first).take(visible) {
@@ -663,12 +664,18 @@ fn caret(t: &Theme, caret: Caret, style: Style) -> Style {
     }
 }
 
+/// The pace caret: the colored background of the next key, so it never reads as the real caret.
+fn pace_style(t: &Theme) -> Style {
+    t.on(t.dim)
+}
+
 /// Wraps the words into lines of at most `width` columns; returns the lines and the
-/// caret's line and column.
+/// caret's line and column. `pace` is the pace caret's (word, character), see `Test::pace_position`.
 fn word_lines(
     t: &Theme,
     style_choice: Caret,
     test: &Test,
+    pace: Option<(usize, usize)>,
     width: usize,
     breaks: &[usize],
 ) -> (Vec<Line<'static>>, (usize, usize)) {
@@ -710,11 +717,15 @@ fn word_lines(
                 };
                 if i == current && j == typed.len() {
                     style = caret(t, style_choice, style);
+                } else if pace == Some((i, j)) && j < target.len() {
+                    style = style.patch(pace_style(t));
                 }
                 line.push_span(Span::styled(ch.to_string(), style));
             }
             let space = if i == current && typed.len() >= len {
                 caret(t, style_choice, Style::new())
+            } else if pace.is_some_and(|(w, c)| w == i && c >= target.len()) {
+                pace_style(t)
             } else {
                 Style::new()
             };

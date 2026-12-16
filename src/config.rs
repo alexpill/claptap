@@ -7,6 +7,7 @@ use crate::app::Mode;
 use crate::display::Caret;
 use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::theme::{Colors, Theme, ThemeSpec};
+use crate::typing::Pace;
 
 /// `<config>/config.toml`. Every key is optional; command-line flags override them.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -24,6 +25,8 @@ pub struct Config {
     pub numbers: bool,
     /// Text mode starts where the last session on the same text stopped.
     pub text_resume: bool,
+    /// A second caret moving at your personal best or a fixed wpm.
+    pub pace: Pace,
     pub layout: String,
     /// On-screen guide under the words: off, keyboard, hands or both.
     pub guide: Guide,
@@ -64,6 +67,7 @@ impl Default for Config {
             punctuation: false,
             numbers: false,
             text_resume: true,
+            pace: Pace::Off,
             layout: "qwerty".into(),
             guide: Guide::Off,
             vim_mode: true,
@@ -105,6 +109,9 @@ punctuation = false
 numbers = false
 # --text starts where you stopped last time on the same text (0 in normal mode: from the start)
 text_resume = true
+# Pace caret, a second caret to race: "off", "pb" (your personal best for the same mode,
+# length, word list and extras, or the same quote) or a speed in wpm, like pace = 80
+pace = "off"
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"
 # Guide under the words at startup: "off", "keyboard", "hands" or "both" (H cycles them)
@@ -288,6 +295,17 @@ mod tests {
         assert!(Config::parse("words = 0").is_err());
         assert!(Config::parse("time = -5").is_err());
         assert!(Config::parse("not toml at all").is_err());
+    }
+
+    #[test]
+    fn pace_is_a_name_or_a_speed() {
+        assert_eq!(Config::parse("pace = \"pb\"").unwrap().pace, Pace::Pb);
+        assert_eq!(Config::parse("pace = 80").unwrap().pace, Pace::Wpm(80));
+        assert_eq!(Config::parse("pace = \"off\"").unwrap().pace, Pace::Off);
+        for bad in ["pace = 0", "pace = \"fast\"", "pace = -5"] {
+            let e = Config::parse(bad).unwrap_err();
+            assert!(e.contains("pace must be"), "{bad}: {e}");
+        }
     }
 
     #[test]

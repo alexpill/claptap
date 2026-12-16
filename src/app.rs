@@ -18,7 +18,7 @@ use crate::stats;
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
 use crate::theme::Theme;
-use crate::typing::{Limit, Stats, Test};
+use crate::typing::{Limit, Pace, Stats, Test};
 use crate::words::{self, Extras};
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -148,6 +148,8 @@ pub struct App {
     pub error: Option<String>,
     /// The last finished run against the personal best, shown on the results screen.
     pub pb: Option<stats::Pb>,
+    /// The personal best for the current test's settings, read at each restart when `pace = "pb"`.
+    pace_pb: Option<f64>,
     /// Cursor position in the config bar while it has focus.
     pub menu: Option<usize>,
     /// Keyboard layout, index into `LAYOUTS`.
@@ -332,6 +334,7 @@ impl App {
             unsaved: None,
             history_path: None,
             pb: None,
+            pace_pb: None,
             books_path: None,
             langs: words::available(words_dir.as_deref()),
             words_dir,
@@ -475,6 +478,71 @@ impl App {
         };
         self.screen = Screen::Playing;
         self.error = None;
+        self.load_pace();
+    }
+
+    /// Reads the personal best the pace caret races, when `pace = "pb"`.
+    fn load_pace(&mut self) {
+        self.pace_pb = None;
+        if self.config.pace != Pace::Pb {
+            return;
+        }
+        if let Some(path) = &self.history_path {
+            // shortcut: reads the whole history at each restart; keep the bests in memory if it gets slow.
+            if let Ok((records, _)) = history::read_from(path) {
+                self.pace_pb = stats::best(&records, &self.record_key());
+            }
+        }
+    }
+
+    /// The pace caret's speed for the current test, in wpm; `None` hides it. Zen has no
+    /// target to pace along, stratagem rounds no words.
+    pub fn pace_wpm(&self) -> Option<f64> {
+        if matches!(self.mode, Mode::Zen | Mode::Stratagem) {
+            return None;
+        }
+        match self.config.pace {
+            Pace::Off => None,
+            Pace::Pb => self.pace_pb,
+            Pace::Wpm(n) => Some(n as f64),
+        }
+    }
+
+    /// A record of the current test's settings, with no stats yet: what personal bests are keyed on.
+    fn record_key(&self) -> Record {
+        let mut record = Record {
+            timestamp: 0,
+            mode: self.mode.name().to_string(),
+            mode_value: self.length,
+            language: self.lang.clone(),
+            wpm: 0.0,
+            raw: 0.0,
+            accuracy: 0.0,
+            consistency: 0.0,
+            correct_chars: 0,
+            incorrect_chars: 0,
+            duration: 0.0,
+            punctuation: false,
+            numbers: false,
+            chapter: None,
+            quote: None,
+        };
+        match (self.mode, &self.text) {
+            (m, _) if m.has_words() => {
+                record.punctuation = self.extras.punctuation;
+                record.numbers = self.extras.numbers;
+            }
+            (Mode::Quote, _) => {
+                record.language = quotes::language(&self.lang).into();
+                record.quote = self.quote.as_ref().map(|q| q.key.clone());
+            }
+            (Mode::Text, Some(source)) => {
+                record.language = source.name.clone();
+                record.chapter = (source.chapters.len() > 1).then(|| source.chapter_at(self.text_start));
+            }
+            _ => record.language = String::new(),
+        }
+        record
     }
 
     /// Config bar contents, in display order. Groups are told apart by variant.
@@ -1241,6 +1309,7 @@ impl App {
             }
             Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
             Field::Guide => self.guide = c.guide,
+            Field::Pace => self.load_pace(),
             // Read from the config at each draw.
             // Read when a text is loaded.
             Field::TextResume
@@ -1385,20 +1454,7 @@ impl App {
             timestamp: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
-            mode: self.mode.name().to_string(),
-            mode_value: self.length,
-            language: self.lang.clone(),
-            wpm: 0.0,
-            raw: 0.0,
-            accuracy: 0.0,
-            consistency: 0.0,
-            correct_chars: 0,
-            incorrect_chars: 0,
-            duration: 0.0,
-            punctuation: false,
-            numbers: false,
-            chapter: None,
-            quote: None,
+            ..self.record_key()
         };
         self.screen = match &self.game {
             Game::Typing(test) => {
@@ -1410,22 +1466,6 @@ impl App {
                 record.correct_chars = s.correct_chars;
                 record.incorrect_chars = s.incorrect_chars;
                 record.duration = s.duration;
-                match (self.mode, &self.text) {
-                    (m, _) if m.has_words() => {
-                        record.punctuation = self.extras.punctuation;
-                        record.numbers = self.extras.numbers;
-                    }
-                    (Mode::Quote, _) => {
-                        record.language = quotes::language(&self.lang).into();
-                        record.quote = self.quote.as_ref().map(|q| q.key.clone());
-                    }
-                    (Mode::Text, Some(source)) => {
-                        record.language = source.name.clone();
-                        record.chapter =
-                            (source.chapters.len() > 1).then(|| source.chapter_at(self.text_start));
-                    }
-                    _ => record.language = String::new(),
-                }
                 Screen::Results(s)
             }
             Game::Stratagem(drill) => {
@@ -2191,6 +2231,35 @@ mod tests {
     }
 
     #[test]
+    fn pace_follows_the_setting_and_the_personal_best() {
+        let dir = std::env::temp_dir().join(format!("claptap-pace-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Time, 30);
+        app.history_path = Some(path.clone());
+        assert_eq!(app.pace_wpm(), None, "off by default");
+        app.config.pace = Pace::Wpm(80);
+        assert_eq!(app.pace_wpm(), Some(80.0));
+        let run = |mode_value, wpm| Record {
+            wpm,
+            mode_value,
+            ..app.record_key()
+        };
+        for record in [run(30, 70.0), run(30, 90.0), run(60, 120.0)] {
+            history::append(&path, &record).unwrap();
+        }
+        settings::set(&mut app.config, Field::Pace, "pb");
+        app.apply_setting(Field::Pace);
+        assert_eq!(app.pace_wpm(), Some(90.0), "best of the same length");
+        app.length = 15;
+        app.restart();
+        assert_eq!(app.pace_wpm(), None, "no run with these settings yet");
+        app.mode = Mode::Zen;
+        app.config.pace = Pace::Wpm(80);
+        assert_eq!(app.pace_wpm(), None, "nothing to pace along in zen");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn ctrl_backspace_deletes_word() {
         let mut app = app(Mode::Words, 10);
         press(&mut app, KeyCode::Char('a'));
@@ -2248,9 +2317,9 @@ mod tests {
         // First row is mode: change it, the running test follows.
         press(&mut app, KeyCode::Char('l'));
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
-        // Down to theme (mode, time, words, lang, punctuation, numbers, text_resume, layout, guide,
-        // vim_mode, theme).
-        for _ in 0..10 {
+        // Down to theme (mode, time, words, lang, punctuation, numbers, text_resume, pace, layout,
+        // guide, vim_mode, theme).
+        for _ in 0..11 {
             press(&mut app, KeyCode::Char('j'));
         }
         press(&mut app, KeyCode::Enter);

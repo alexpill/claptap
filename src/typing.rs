@@ -33,6 +33,54 @@ pub struct Stats {
     pub samples: Vec<Sample>,
 }
 
+/// The pace caret: a second caret moving at a steady speed from the first keystroke.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Pace {
+    #[default]
+    Off,
+    /// The personal best for the test's settings (see `stats::best`); none on a first run.
+    Pb,
+    /// A fixed speed, in wpm.
+    Wpm(u64),
+}
+
+impl Pace {
+    /// The config file spelling, also how the settings screen shows it.
+    pub fn name(self) -> String {
+        match self {
+            Pace::Off => "off".into(),
+            Pace::Pb => "pb".into(),
+            Pace::Wpm(n) => n.to_string(),
+        }
+    }
+
+    /// `off`, `pb` or a speed in wpm.
+    pub fn parse(s: &str) -> Option<Pace> {
+        match s {
+            "off" => Some(Pace::Off),
+            "pb" => Some(Pace::Pb),
+            n => n.parse().ok().filter(|&n| n > 0).map(Pace::Wpm),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Pace {
+    /// `pace = "pb"` or `pace = 80`.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Wpm(i64),
+            Name(String),
+        }
+        let pace = match Raw::deserialize(d)? {
+            Raw::Wpm(n) => Pace::parse(&n.to_string()),
+            Raw::Name(s) => Pace::parse(&s),
+        };
+        pace.ok_or_else(|| serde::de::Error::custom("pace must be \"off\", \"pb\" or a speed in wpm above 0"))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Next {
     Char(char),
@@ -224,6 +272,25 @@ impl Test {
         (ok, bad)
     }
 
+    /// Where a caret typing every character right at `wpm` since the first keystroke would be:
+    /// (word, character in it), the word's length meaning the space after it. `None` before the
+    /// first keystroke, once finished, or past the last word.
+    pub fn pace_position(&self, wpm: f64, now: Instant) -> Option<(usize, usize)> {
+        if !self.started() || self.finished() || self.is_zen() {
+            return None;
+        }
+        // Same unit as `wpm()`: five characters, spaces included, per word.
+        let mut chars = (wpm * 5.0 / 60.0 * self.elapsed(now)) as usize;
+        for (i, word) in self.words.iter().enumerate() {
+            let len = word.chars().count();
+            if chars < len || (chars == len && i + 1 < self.words.len()) {
+                return Some((i, chars));
+            }
+            chars -= (len + 1).min(chars);
+        }
+        None
+    }
+
     pub fn live_wpm(&self, now: Instant) -> f64 {
         wpm(self.char_counts().0, self.elapsed(now))
     }
@@ -300,6 +367,35 @@ mod tests {
         for (i, c) in s.chars().enumerate() {
             t.type_char(c, start + Duration::from_millis(step_ms * i as u64));
         }
+    }
+
+    #[test]
+    fn pace_position_moves_at_the_given_speed() {
+        let mut t = test(&["hello", "world"], Limit::Words(2));
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(t.pace_position(60.0, start), None, "not started");
+        t.type_char('h', start);
+        // 60 wpm = 5 characters a second.
+        assert_eq!(t.pace_position(60.0, at(0)), Some((0, 0)));
+        assert_eq!(t.pace_position(60.0, at(900)), Some((0, 4)));
+        assert_eq!(t.pace_position(60.0, at(1000)), Some((0, 5)), "the space");
+        assert_eq!(t.pace_position(60.0, at(1200)), Some((1, 0)));
+        assert_eq!(t.pace_position(60.0, at(2100)), Some((1, 4)));
+        assert_eq!(t.pace_position(60.0, at(2200)), None, "past the last word");
+        assert_eq!(t.pace_position(120.0, at(1100)), None);
+        type_str(&mut t, "ello world", at(10), 10);
+        assert_eq!(t.pace_position(60.0, at(200)), None, "finished");
+    }
+
+    #[test]
+    fn pace_parse() {
+        assert_eq!(Pace::parse("off"), Some(Pace::Off));
+        assert_eq!(Pace::parse("pb"), Some(Pace::Pb));
+        assert_eq!(Pace::parse("80"), Some(Pace::Wpm(80)));
+        assert_eq!(Pace::parse("0"), None);
+        assert_eq!(Pace::parse("fast"), None);
+        assert_eq!(Pace::Wpm(80).name(), "80");
     }
 
     #[test]

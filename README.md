@@ -21,6 +21,8 @@ history of every run.
   and errors second by second
 - **History and personal bests**: every finished test is appended to a plain JSONL file you
   own; the results show your best with the same settings, or a new one
+- **Pace caret**: a second caret to race, moving at your personal best for the same settings
+  (or the same quote) or at a fixed speed
 - **Word lists**: English, French, German, Spanish, Italian and Portuguese (200, 1k and 10k
   most common words), or your own lists
 - **Punctuation and numbers**: capitals, marks, quotes and numbers mixed into the words, with
@@ -138,6 +140,7 @@ claptap --print-default-config > ~/.config/claptap/config.toml
 mode = "words"           # time, words or stratagem
 time = 60                # seconds, time and stratagem modes
 words = 50               # words mode
+pace = "pb"              # pace caret: off, pb (your personal best) or a speed like 80
 lang = "french_1k"
 layout = "azerty"
 guide = "both"           # off, keyboard, hands or both: the guide under the words
