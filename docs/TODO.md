@@ -111,8 +111,10 @@ The short list, in suggested order. Each item lives in its phase below with the 
     turns the speed into a (word, character) from the first keystroke; drawn as a `dim`
     background (reversed without colors). `pb` is `stats::best` for the test's settings, read
     at each restart; on a quote that's the best run on that quote. Off in zen and stratagem.
-- [ ] Pace caret: show "ahead / behind by N chars" next to the live stats, or the pb's value in the
+- [x] Pace caret: show "ahead / behind by N chars" next to the live stats, or the pb's value in the
       typing panel title, so you know which speed you race
+  - Both: `pace 80` / `pace pb 92` in the typing panel's title (`App::pace_label`), and
+    `pace +3` in the live stats (`Test::pace_gap`, characters; mistakes count as progress).
 - [ ] Errors: let them through or block on them (`errors` setting, to think through before building)
   - `allow` (today): a wrong letter is typed and shown, you can go back and fix it or leave it.
     `block`: a wrong key is counted as an error but the caret doesn't move until the right

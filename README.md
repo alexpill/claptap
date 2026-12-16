@@ -22,7 +22,8 @@ history of every run.
 - **History and personal bests**: every finished test is appended to a plain JSONL file you
   own; the results show your best with the same settings, or a new one
 - **Pace caret**: a second caret to race, moving at your personal best for the same settings
-  (or the same quote) or at a fixed speed
+  (or the same quote) or at a fixed speed; its speed is in the typing panel's title and how far
+  ahead or behind you are in the live stats
 - **Word lists**: English, French, German, Spanish, Italian and Portuguese (200, 1k and 10k
   most common words), or your own lists
 - **Punctuation and numbers**: capitals, marks, quotes and numbers mixed into the words, with

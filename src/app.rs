@@ -508,6 +508,15 @@ impl App {
         }
     }
 
+    /// What the pace caret races, for the typing panel's title: `pace 80`, `pace pb 92`.
+    pub fn pace_label(&self) -> Option<String> {
+        let wpm = self.pace_wpm()?;
+        Some(match self.config.pace {
+            Pace::Pb => format!("pace pb {wpm:.0}"),
+            _ => format!("pace {wpm:.0}"),
+        })
+    }
+
     /// A record of the current test's settings, with no stats yet: what personal bests are keyed on.
     fn record_key(&self) -> Record {
         let mut record = Record {
@@ -2239,6 +2248,7 @@ mod tests {
         assert_eq!(app.pace_wpm(), None, "off by default");
         app.config.pace = Pace::Wpm(80);
         assert_eq!(app.pace_wpm(), Some(80.0));
+        assert_eq!(app.pace_label().as_deref(), Some("pace 80"));
         let run = |mode_value, wpm| Record {
             wpm,
             mode_value,
@@ -2250,9 +2260,11 @@ mod tests {
         settings::set(&mut app.config, Field::Pace, "pb");
         app.apply_setting(Field::Pace);
         assert_eq!(app.pace_wpm(), Some(90.0), "best of the same length");
+        assert_eq!(app.pace_label().as_deref(), Some("pace pb 90"));
         app.length = 15;
         app.restart();
         assert_eq!(app.pace_wpm(), None, "no run with these settings yet");
+        assert_eq!(app.pace_label(), None);
         app.mode = Mode::Zen;
         app.config.pace = Pace::Wpm(80);
         assert_eq!(app.pace_wpm(), None, "nothing to pace along in zen");
