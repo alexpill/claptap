@@ -122,6 +122,7 @@ mod tests {
             chapter,
             quote: None,
             block_errors: false,
+            ghost: None,
         }
     }
 

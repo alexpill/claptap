@@ -521,8 +521,8 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
                 .concat()
                 .into_iter()
                 .chain(
-                    app.pace_wpm()
-                        .and_then(|wpm| test.pace_gap(wpm, now))
+                    app.racer()
+                        .and_then(|racer| test.pace_gap(racer, now))
                         .filter(|_| !test.finished())
                         .into_iter()
                         .flat_map(|gap| stat("pace", format!("{gap:+}"))),
@@ -612,7 +612,7 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
     };
     let block = panel(t, &title).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
-    let pace = app.pace_wpm().and_then(|wpm| test.pace_position(wpm, now));
+    let pace = app.racer().and_then(|racer| test.pace_position(racer, now));
     let (lines, (cursor_line, cursor_col)) =
         word_lines(t, c.caret, test, pace, width as usize, &app.paragraph_breaks());
     let first = display::first_visible(cursor_line, lines.len(), visible);

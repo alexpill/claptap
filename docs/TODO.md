@@ -90,14 +90,14 @@ The short list, in suggested order. Each item lives in its phase below with the 
     length. Every query word must appear in the text or source, case and accents folded
     (`quotes::search`). The pick switches the language and, when the length filter wouldn't
     hold it, the length to "all"; the next restart is random again.
-- [ ] Quote mode: race your ghost
-  - The average-speed ghost exists: `pace = "pb"` on a quote races your best wpm on that quote.
-    What's left is the real replay below.
-  - On a quote you already typed with a saved score, a ghost caret replays
-    your best run on it so you race against yourself (same idea as the pace caret below, keyed
-    on the quote). Technical choice to settle: a ghost at the run's average speed (only needs
-    wpm, already in the record), or a real replay (store per-character timestamps, an optional
-    `Record` field or a side file per quote, so the ghost speeds up and slows down where you did).
+- [x] Quote mode: race your ghost
+  - With `pace = "pb"` on a quote, the pace caret replays your best run on it: it slows down
+    and speeds up where you did (`ghost pb 92` in the typing panel's title).
+  - No per-key log: quote records carry an optional `ghost` field, the time (ms) at which the
+    caret first got through each of up to 20 equal parts of the text (at least 5 characters a
+    part), the last one being the run's duration (`Test::ghost`). The replay goes straight from
+    one point to the next: approximate in between, exact at the end. About 100 bytes a run.
+  - Quotes typed before ghosts were saved race the pb's average speed, as before.
 - [x] Zen mode (free typing, no target, ends on Esc)
   - `Limit::Zen` in `typing.rs`: the target follows the input, so stats and the view work unchanged;
     backspace goes back into any word. Every keystroke counts as correct (accuracy is always 100%).

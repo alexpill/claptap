@@ -104,6 +104,20 @@ impl Errors {
     }
 }
 
+/// What the pace caret follows, once the setting is resolved for a test.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Racer<'a> {
+    /// A steady speed, in wpm.
+    Wpm(f64),
+    /// A replay of an earlier run on the same text, see `Test::ghost`.
+    Ghost(&'a [u32]),
+}
+
+/// A ghost has at most this many points, and fewer on short texts so a part keeps at least
+/// `GHOST_PART` characters.
+const GHOST_POINTS: usize = 20;
+const GHOST_PART: usize = 5;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Next {
     Char(char),
@@ -124,6 +138,8 @@ pub struct Test {
     pub block_errors: bool,
     /// The last key was a wrong one refused by `block_errors`.
     blocked: bool,
+    /// (seconds since start, caret) each time a key moved the caret forward, for `ghost`.
+    progress: Vec<(f64, usize)>,
 }
 
 impl Test {
@@ -153,6 +169,7 @@ impl Test {
             keystrokes: Vec::new(),
             block_errors: false,
             blocked: false,
+            progress: Vec::new(),
         }
     }
 
@@ -224,6 +241,7 @@ impl Test {
                 self.end = Some(now);
             } else {
                 self.typed.push(String::new());
+                self.progress.push((t, self.caret()));
             }
             return;
         }
@@ -236,6 +254,7 @@ impl Test {
             return;
         }
         self.typed[i].push(c);
+        self.progress.push((t, self.caret()));
         // The last word ends the test without a trailing space, like monkeytype.
         if self.typed.len() == self.words.len() && self.typed[i] == self.words[i] {
             self.end = Some(now);
@@ -316,14 +335,13 @@ impl Test {
         (ok, bad)
     }
 
-    /// Where a caret typing every character right at `wpm` since the first keystroke would be:
-    /// (word, character in it), the word's length meaning the space after it. `None` before the
-    /// first keystroke, once finished, or past the last word.
-    pub fn pace_position(&self, wpm: f64, now: Instant) -> Option<(usize, usize)> {
+    /// Where the pace caret is: (word, character in it), the word's length meaning the space
+    /// after it. `None` before the first keystroke, once finished, or past the last word.
+    pub fn pace_position(&self, racer: Racer, now: Instant) -> Option<(usize, usize)> {
         if self.finished() {
             return None;
         }
-        let mut chars = self.pace_chars(wpm, now)?;
+        let mut chars = self.pace_chars(racer, now)?;
         for (i, word) in self.words.iter().enumerate() {
             let len = word.chars().count();
             if chars < len || (chars == len && i + 1 < self.words.len()) {
@@ -334,23 +352,59 @@ impl Test {
         None
     }
 
-    /// Characters, spaces included, a caret at `wpm` has gone through since the first keystroke.
-    fn pace_chars(&self, wpm: f64, now: Instant) -> Option<usize> {
+    /// Characters, spaces included, the pace caret has gone through since the first keystroke.
+    fn pace_chars(&self, racer: Racer, now: Instant) -> Option<usize> {
         if !self.started() || self.is_zen() {
             return None;
         }
-        // Same unit as `wpm()`: five characters, spaces included, per word.
-        Some((wpm * 5.0 / 60.0 * self.elapsed(now)) as usize)
+        let secs = self.elapsed(now);
+        Some(match racer {
+            // Same unit as `wpm()`: five characters, spaces included, per word.
+            Racer::Wpm(wpm) => (wpm * 5.0 / 60.0 * secs) as usize,
+            Racer::Ghost(points) => ghost_chars(points, self.text_len(), secs),
+        })
     }
 
     /// How many characters the caret is ahead of (positive) or behind (negative) the pace caret.
     /// Mistakes count as progress, like the caret's place on the screen.
-    pub fn pace_gap(&self, wpm: f64, now: Instant) -> Option<i64> {
-        let pace = self.pace_chars(wpm, now)?;
+    pub fn pace_gap(&self, racer: Racer, now: Instant) -> Option<i64> {
+        let pace = self.pace_chars(racer, now)?;
+        Some(self.caret() as i64 - pace as i64)
+    }
+
+    /// The caret's place in the text: characters, spaces included, before it.
+    fn caret(&self) -> usize {
         let current = self.typed.len() - 1;
         let done: usize = self.words[..current].iter().map(|w| w.chars().count() + 1).sum();
-        let caret = done + self.typed[current].chars().count();
-        Some(caret as i64 - pace as i64)
+        done + self.typed[current].chars().count()
+    }
+
+    /// The whole text's length, spaces between words included.
+    fn text_len(&self) -> usize {
+        self.words.iter().map(|w| w.chars().count() + 1).sum::<usize>() - 1
+    }
+
+    /// This finished run as a ghost to race later on the same text: the text is cut into equal
+    /// parts (`GHOST_POINTS` at most, `GHOST_PART` characters at least), and each point is when
+    /// the caret first got through a part, in milliseconds since the first keystroke. The last
+    /// point is the run's duration, so the replay ends with the run; in between it's
+    /// approximate, the pace caret goes straight from one point to the next.
+    pub fn ghost(&self, now: Instant) -> Option<Vec<u32>> {
+        if !self.finished() || self.is_zen() {
+            return None;
+        }
+        let total = self.text_len();
+        let n = (total / GHOST_PART).clamp(1, GHOST_POINTS);
+        let ms = |secs: f64| (secs * 1000.0).round() as u32;
+        let mut points: Vec<u32> = (1..n)
+            .map(|k| {
+                let mark = (k * total).div_ceil(n);
+                let t = self.progress.iter().find(|p| p.1 >= mark).map_or(0.0, |p| p.0);
+                ms(t)
+            })
+            .collect();
+        points.push(ms(self.elapsed(now)));
+        Some(points)
     }
 
     pub fn live_wpm(&self, now: Instant) -> f64 {
@@ -390,6 +444,18 @@ impl Test {
             samples,
         }
     }
+}
+
+/// Where a ghost (see `Test::ghost`) is after `secs` on a text of `total` characters.
+fn ghost_chars(points: &[u32], total: usize, secs: f64) -> usize {
+    let n = points.len() as f64;
+    let ms = secs * 1000.0;
+    let Some(k) = points.iter().position(|&p| ms < p as f64) else {
+        return total;
+    };
+    let (from, to) = (if k == 0 { 0.0 } else { points[k - 1] as f64 }, points[k] as f64);
+    let part = total as f64 / n;
+    (part * (k as f64 + (ms - from) / (to - from))) as usize
 }
 
 fn wpm(chars: usize, secs: f64) -> f64 {
@@ -436,18 +502,26 @@ mod tests {
         let mut t = test(&["hello", "world"], Limit::Words(2));
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        assert_eq!(t.pace_position(60.0, start), None, "not started");
+        assert_eq!(t.pace_position(Racer::Wpm(60.0), start), None, "not started");
         t.type_char('h', start);
         // 60 wpm = 5 characters a second.
-        assert_eq!(t.pace_position(60.0, at(0)), Some((0, 0)));
-        assert_eq!(t.pace_position(60.0, at(900)), Some((0, 4)));
-        assert_eq!(t.pace_position(60.0, at(1000)), Some((0, 5)), "the space");
-        assert_eq!(t.pace_position(60.0, at(1200)), Some((1, 0)));
-        assert_eq!(t.pace_position(60.0, at(2100)), Some((1, 4)));
-        assert_eq!(t.pace_position(60.0, at(2200)), None, "past the last word");
-        assert_eq!(t.pace_position(120.0, at(1100)), None);
+        assert_eq!(t.pace_position(Racer::Wpm(60.0), at(0)), Some((0, 0)));
+        assert_eq!(t.pace_position(Racer::Wpm(60.0), at(900)), Some((0, 4)));
+        assert_eq!(
+            t.pace_position(Racer::Wpm(60.0), at(1000)),
+            Some((0, 5)),
+            "the space"
+        );
+        assert_eq!(t.pace_position(Racer::Wpm(60.0), at(1200)), Some((1, 0)));
+        assert_eq!(t.pace_position(Racer::Wpm(60.0), at(2100)), Some((1, 4)));
+        assert_eq!(
+            t.pace_position(Racer::Wpm(60.0), at(2200)),
+            None,
+            "past the last word"
+        );
+        assert_eq!(t.pace_position(Racer::Wpm(120.0), at(1100)), None);
         type_str(&mut t, "ello world", at(10), 10);
-        assert_eq!(t.pace_position(60.0, at(200)), None, "finished");
+        assert_eq!(t.pace_position(Racer::Wpm(60.0), at(200)), None, "finished");
     }
 
     #[test]
@@ -455,14 +529,49 @@ mod tests {
         let mut t = test(&["hello", "world"], Limit::Words(2));
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        assert_eq!(t.pace_gap(60.0, start), None, "not started");
+        assert_eq!(t.pace_gap(Racer::Wpm(60.0), start), None, "not started");
         // 7 characters (with the space) in 0.6 s against 5 a second: 4 ahead.
         type_str(&mut t, "hello w", start, 100);
-        assert_eq!(t.pace_gap(60.0, at(600)), Some(4));
-        assert_eq!(t.pace_gap(60.0, at(2000)), Some(-3));
+        assert_eq!(t.pace_gap(Racer::Wpm(60.0), at(600)), Some(4));
+        assert_eq!(t.pace_gap(Racer::Wpm(60.0), at(2000)), Some(-3));
         // A mistake still moves the caret.
         t.type_char('x', at(2000));
-        assert_eq!(t.pace_gap(60.0, at(2000)), Some(-2));
+        assert_eq!(t.pace_gap(Racer::Wpm(60.0), at(2000)), Some(-2));
+    }
+
+    #[test]
+    fn ghost_marks_when_the_caret_got_through_each_part() {
+        // 4 words of 4 letters: 19 characters, so 3 parts (at least 5 characters each).
+        let mut t = test(&["abcd", "efgh", "ijkl", "mnop"], Limit::Words(4));
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(t.ghost(start), None, "not finished");
+        // Parts end at characters 7 and 13. A mistake fixed later doesn't move the marks.
+        type_str(&mut t, "abcd efx", start, 100);
+        t.backspace();
+        type_str(&mut t, "gh ijkl mnop", at(1000), 200);
+        assert_eq!(t.ghost(at(5000)), Some(vec![600, 2000, 3200]));
+        assert_eq!(test(&["ab"], Limit::Words(1)).ghost(start), None);
+        let mut short = test(&["ab"], Limit::Words(1));
+        type_str(&mut short, "ab", start, 300);
+        assert_eq!(short.ghost(at(300)), Some(vec![300]), "one point on a short text");
+    }
+
+    #[test]
+    fn ghost_replays_the_run() {
+        let mut t = test(&["abcd", "efgh", "ijkl", "mnop"], Limit::Words(4));
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        t.type_char('a', start);
+        // Parts of 19 / 3 characters: 6.33 in the first second, then 6.33 more in 3 s.
+        let ghost = Racer::Ghost(&[1000, 4000, 4500]);
+        assert_eq!(t.pace_chars(ghost, at(500)), Some(3));
+        assert_eq!(t.pace_chars(ghost, at(1000)), Some(6));
+        assert_eq!(t.pace_chars(ghost, at(2500)), Some(9));
+        assert_eq!(t.pace_chars(ghost, at(4500)), Some(19), "ends with the run");
+        assert_eq!(t.pace_position(ghost, at(2500)), Some((1, 4)));
+        assert_eq!(t.pace_position(ghost, at(9000)), None, "past the last word");
+        assert_eq!(t.pace_gap(ghost, at(1000)), Some(-5));
     }
 
     #[test]
