@@ -43,6 +43,9 @@ pub struct Record {
     /// Run with `errors = "block"`: wrong keys didn't move the caret. Left out when off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub block_errors: bool,
+    /// Run with `lazy = true`: accented letters accepted their base letter. Left out when off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lazy: bool,
     /// Quote mode: the run as a ghost to race later, see `Test::ghost`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ghost: Option<Vec<u32>>,

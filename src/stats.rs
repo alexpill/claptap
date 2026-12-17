@@ -34,6 +34,7 @@ pub fn same_key(a: &Record, b: &Record) -> bool {
         && a.punctuation == b.punctuation
         && a.numbers == b.numbers
         && a.block_errors == b.block_errors
+        && a.lazy == b.lazy
 }
 
 /// The best speed among `records` with the same settings as `key`.
@@ -83,6 +84,7 @@ mod tests {
             chapter: None,
             quote: None,
             block_errors: false,
+            lazy: false,
             ghost: None,
         }
     }
@@ -126,6 +128,11 @@ mod tests {
             Some(Pb::First),
             "block errors competes apart"
         );
+        let lazy = Record {
+            lazy: true,
+            ..r(50.0)
+        };
+        assert_eq!(compare(&history, &lazy), Some(Pb::First), "lazy competes apart");
     }
 
     #[test]

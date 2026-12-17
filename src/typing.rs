@@ -104,6 +104,29 @@ impl Errors {
     }
 }
 
+/// The letter without its accent (`é` → `e`, `Ü` → `U`), keeping the case; other chars as they are.
+/// shortcut: a hand-written table for the built-in languages, not Unicode decomposition; ligatures
+/// (`œ`, `æ`) and `ß` stay as they are since they'd need two keys. Extend it if a user list needs more.
+pub fn base_letter(c: char) -> char {
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    let base = match lower {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ý' | 'ÿ' => 'y',
+        _ => return c,
+    };
+    if c.is_uppercase() {
+        base.to_ascii_uppercase()
+    } else {
+        base
+    }
+}
+
 /// What the pace caret follows, once the setting is resolved for a test.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Racer<'a> {
@@ -138,6 +161,8 @@ pub struct Test {
     pub block_errors: bool,
     /// The last key was a wrong one refused by `block_errors`.
     blocked: bool,
+    /// Lazy mode: an accented letter accepts its base letter (`e` for `é`).
+    pub lazy: bool,
     /// (seconds since start, caret) each time a key moved the caret forward, for `ghost`.
     progress: Vec<(f64, usize)>,
 }
@@ -169,6 +194,7 @@ impl Test {
             keystrokes: Vec::new(),
             block_errors: false,
             blocked: false,
+            lazy: false,
             progress: Vec::new(),
         }
     }
@@ -247,7 +273,13 @@ impl Test {
         }
 
         let pos = self.typed[i].chars().count();
-        let correct = self.words[i].chars().nth(pos) == Some(c);
+        let expected = self.words[i].chars().nth(pos);
+        // Lazy mode types the accented letter itself, so the view and stats see a match.
+        let c = match expected {
+            Some(e) if self.lazy && e != c && base_letter(e) == c => e,
+            _ => c,
+        };
+        let correct = expected == Some(c);
         self.keystrokes.push((t, correct));
         self.blocked = self.block_errors && !correct;
         if self.blocked {
@@ -270,6 +302,7 @@ impl Test {
         let rest = self.words[i].strip_prefix(self.typed[i].as_str());
         match rest.map(|r| r.chars().next()) {
             None => Some(Next::Backspace),
+            Some(Some(c)) if self.lazy => Some(Next::Char(base_letter(c))),
             Some(Some(c)) => Some(Next::Char(c)),
             Some(None) if i + 1 < self.words.len() => Some(Next::Char(' ')),
             Some(None) => None,
@@ -606,6 +639,44 @@ mod tests {
         assert!(t.blocked());
         t.backspace();
         assert!(!t.blocked());
+    }
+
+    #[test]
+    fn base_letters() {
+        assert_eq!(base_letter('é'), 'e');
+        assert_eq!(base_letter('Ü'), 'U');
+        assert_eq!(base_letter('ç'), 'c');
+        assert_eq!(base_letter('œ'), 'œ');
+        assert_eq!(base_letter('x'), 'x');
+    }
+
+    #[test]
+    fn lazy_mode_accepts_base_letters() {
+        let mut t = test(&["été", "Ça"], Limit::Words(2));
+        t.lazy = true;
+        let start = Instant::now();
+        assert_eq!(
+            t.next_key(),
+            Some(Next::Char('e')),
+            "the hint shows the key to press"
+        );
+        type_str(&mut t, "ete Ca", start, 100);
+        assert!(t.finished());
+        assert_eq!(t.typed, vec!["été", "Ça"], "the accented letters are typed");
+        let s = t.stats(start + Duration::from_secs(1));
+        assert_eq!(s.accuracy, 100.0);
+
+        // The accented letter itself still works, and a wrong base letter is still wrong.
+        let mut t = test(&["été"], Limit::Words(1));
+        t.lazy = true;
+        type_str(&mut t, "éa", start, 100);
+        assert_eq!(t.typed, vec!["éa"]);
+
+        // Off: the base letter is a mistake.
+        let mut t = test(&["été"], Limit::Words(1));
+        type_str(&mut t, "e", start, 100);
+        assert_eq!(t.typed, vec!["e"]);
+        assert!(t.stats(start + Duration::from_secs(1)).accuracy < 100.0);
     }
 
     #[test]
