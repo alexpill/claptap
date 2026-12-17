@@ -168,6 +168,12 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             (Screen::Playing, m) if m.ends_on_esc() && app.game.started() => {
                 &[("tab", "restart"), ("esc", "finish"), ("ctrl+c", "quit")]
             }
+            _ if app.can_repeat() => &[
+                ("tab", "next test"),
+                ("r", "same words again"),
+                ("esc", "normal mode"),
+                ("ctrl+c", "quit"),
+            ],
             _ => &[("tab", "restart"), ("esc", "normal mode"), ("ctrl+c", "quit")],
         }
     };
@@ -278,6 +284,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         "typing",
         &[
             ("tab", "restart the test"),
+            ("r", "results: same words again (no personal best)"),
             ("esc", "normal mode (drops the test)"),
             ("ctrl+c", "quit"),
         ],

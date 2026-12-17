@@ -14,9 +14,9 @@ pub enum Pb {
 }
 
 /// Modes with personal bests. Zen has no target and text sessions have any length, so their
-/// speeds don't compare.
+/// speeds don't compare; a repeated run already knew its words.
 fn has_pb(r: &Record) -> bool {
-    matches!(r.mode.as_str(), "time" | "words" | "quote" | "stratagem")
+    !r.repeat && matches!(r.mode.as_str(), "time" | "words" | "quote" | "stratagem")
 }
 
 /// Runs that compete with each other: same mode, length, word list, punctuation and numbers.
@@ -28,6 +28,7 @@ pub fn same_key(a: &Record, b: &Record) -> bool {
         a.mode_value == b.mode_value
     };
     has_pb(a)
+        && has_pb(b)
         && a.mode == b.mode
         && target
         && a.language == b.language
@@ -85,6 +86,7 @@ mod tests {
             quote: None,
             block_errors: false,
             lazy: false,
+            repeat: false,
             ghost: None,
         }
     }
@@ -133,6 +135,12 @@ mod tests {
             ..r(50.0)
         };
         assert_eq!(compare(&history, &lazy), Some(Pb::First), "lazy competes apart");
+        let repeat = Record {
+            repeat: true,
+            ..r(500.0)
+        };
+        assert_eq!(compare(&history, &repeat), None, "a repeat sets no personal best");
+        assert_eq!(best(&[repeat], &r(0.0)), None, "nor counts as one");
     }
 
     #[test]
