@@ -121,6 +121,7 @@ mod tests {
             numbers: false,
             chapter,
             quote: None,
+            block_errors: false,
         }
     }
 

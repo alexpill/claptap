@@ -18,7 +18,7 @@ use crate::stats;
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
 use crate::theme::Theme;
-use crate::typing::{Limit, Pace, Stats, Test};
+use crate::typing::{Errors, Limit, Pace, Stats, Test};
 use crate::words::{self, Extras};
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -476,6 +476,9 @@ impl App {
             }),
             Mode::Stratagem => Game::Stratagem(Drill::new(self.length)),
         };
+        if let Game::Typing(test) = &mut self.game {
+            test.block_errors = self.config.errors == Errors::Block;
+        }
         self.screen = Screen::Playing;
         self.error = None;
         self.load_pace();
@@ -535,6 +538,8 @@ impl App {
             numbers: false,
             chapter: None,
             quote: None,
+            block_errors: self.config.errors == Errors::Block
+                && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
         };
         match (self.mode, &self.text) {
             (m, _) if m.has_words() => {
@@ -1319,6 +1324,8 @@ impl App {
             Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
             Field::Guide => self.guide = c.guide,
             Field::Pace => self.load_pace(),
+            // Records and personal bests are kept apart by this setting: a new test.
+            Field::Errors => self.restart(),
             // Read from the config at each draw.
             // Read when a text is loaded.
             Field::TextResume
@@ -2272,6 +2279,30 @@ mod tests {
     }
 
     #[test]
+    fn block_errors_reaches_the_test_and_the_record() {
+        let dir = std::env::temp_dir().join(format!("claptap-block-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Words, 1);
+        app.history_path = Some(path.clone());
+        settings::set(&mut app.config, Field::Errors, "block");
+        app.apply_setting(Field::Errors);
+        let Game::Typing(test) = &app.game else { panic!() };
+        let word = test.words[0].clone();
+        let wrong = if word.starts_with('#') { '%' } else { '#' };
+        press(&mut app, KeyCode::Char(wrong));
+        let Game::Typing(test) = &app.game else { panic!() };
+        assert_eq!(test.typed, vec![""], "the wrong key isn't typed");
+        for c in word.chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(records[0].block_errors);
+        assert!(records[0].accuracy < 100.0);
+    }
+
+    #[test]
     fn ctrl_backspace_deletes_word() {
         let mut app = app(Mode::Words, 10);
         press(&mut app, KeyCode::Char('a'));
@@ -2329,9 +2360,9 @@ mod tests {
         // First row is mode: change it, the running test follows.
         press(&mut app, KeyCode::Char('l'));
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
-        // Down to theme (mode, time, words, lang, punctuation, numbers, text_resume, pace, layout,
-        // guide, vim_mode, theme).
-        for _ in 0..11 {
+        // Down to theme.
+        let theme = settings::fields().position(|f| f == Field::Theme).unwrap();
+        for _ in 0..theme {
             press(&mut app, KeyCode::Char('j'));
         }
         press(&mut app, KeyCode::Enter);

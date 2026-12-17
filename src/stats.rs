@@ -33,6 +33,7 @@ pub fn same_key(a: &Record, b: &Record) -> bool {
         && a.language == b.language
         && a.punctuation == b.punctuation
         && a.numbers == b.numbers
+        && a.block_errors == b.block_errors
 }
 
 /// The best speed among `records` with the same settings as `key`.
@@ -77,6 +78,7 @@ mod tests {
             numbers: false,
             chapter: None,
             quote: None,
+            block_errors: false,
         }
     }
 
@@ -110,6 +112,15 @@ mod tests {
             Some(Pb::First)
         );
         assert_eq!(compare(&[], &r(10.0)), Some(Pb::First));
+        let blocked = Record {
+            block_errors: true,
+            ..r(50.0)
+        };
+        assert_eq!(
+            compare(&history, &blocked),
+            Some(Pb::First),
+            "block errors competes apart"
+        );
     }
 
     #[test]

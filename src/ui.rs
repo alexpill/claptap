@@ -693,6 +693,14 @@ fn word_lines(
     breaks: &[usize],
 ) -> (Vec<Line<'static>>, (usize, usize)) {
     let current = test.typed.len() - 1;
+    // A refused wrong key (`errors = "block"`) turns the caret red until the right one.
+    let blocked = |style: Style| {
+        if test.blocked() {
+            style.fg(t.error).bold()
+        } else {
+            style
+        }
+    };
     let typed_chars =
         |i: usize| -> Vec<char> { test.typed.get(i).map(|t| t.chars().collect()).unwrap_or_default() };
     let lens: Vec<usize> = test
@@ -729,14 +737,14 @@ fn word_lines(
                     (None, None) => unreachable!(),
                 };
                 if i == current && j == typed.len() {
-                    style = caret(t, style_choice, style);
+                    style = blocked(caret(t, style_choice, style));
                 } else if pace == Some((i, j)) && j < target.len() {
                     style = style.patch(pace_style(t));
                 }
                 line.push_span(Span::styled(ch.to_string(), style));
             }
             let space = if i == current && typed.len() >= len {
-                caret(t, style_choice, Style::new())
+                blocked(caret(t, style_choice, Style::new()))
             } else if pace.is_some_and(|(w, c)| w == i && c >= target.len()) {
                 pace_style(t)
             } else {

@@ -115,7 +115,10 @@ The short list, in suggested order. Each item lives in its phase below with the 
       typing panel title, so you know which speed you race
   - Both: `pace 80` / `pace pb 92` in the typing panel's title (`App::pace_label`), and
     `pace +3` in the live stats (`Test::pace_gap`, characters; mistakes count as progress).
-- [ ] Errors: let them through or block on them (`errors` setting, to think through before building)
+- [x] Errors: let them through or block on them (`errors` setting, to think through before building)
+  - Done as one global `errors = "allow" | "block"` (settings screen and palette too); a text-mode
+    override can come later if needed. A refused key turns the caret red (`Test::blocked`).
+    Records carry `block_errors` (optional field) and personal bests keep the two apart.
   - `allow` (today): a wrong letter is typed and shown, you can go back and fix it or leave it.
     `block`: a wrong key is counted as an error but the caret doesn't move until the right
     letter is typed (Monkeytype's "stop on error: letter"); `block-word` could block at the space only.
