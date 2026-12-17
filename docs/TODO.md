@@ -137,7 +137,17 @@ The short list, in suggested order. Each item lives in its phase below with the 
     accented one, so the view and stats see a match; the next-key hint shows the base letter.
     `typing::base_letter` (also used by quote search) keeps the case; `œ`, `æ`, `ß` stay as they
     are. Records carry `lazy` (optional field) and personal bests keep lazy runs apart.
-- [ ] Repeat test: same words again (key on the results screen), not saved as a separate personal best
+- [x] Repeat test: same words again (key on the results screen), not saved as a separate personal best
+  - `r` on the results screen (`App::repeat`, hint in the help line). Time and words runs replay
+    the test's words (time mode: the ones generated so far, random ones after); their records
+    carry `repeat` (optional field) and never count as a personal best (`stats::has_pb`). A quote
+    is simply typed again, unmarked: its personal bests are per quote already.
+- [ ] Repeat test: the pace caret races the run being repeated (a ghost of it, like quotes do)
+- [ ] Richer results screen: more details and a nicer layout. Ideas: the test's settings (mode,
+      length, word list, punctuation/numbers, lazy, block errors, repeat), characters as
+      correct / incorrect / extra / missed, time, the personal best and the gap to it, the slowest
+      or most missed words. For a quote, show it properly: the author and the work it comes from
+      (today a single dim `— source` line), maybe the year, and the quote's text itself
 
 ## Phase 2b — On-screen keyboard
 

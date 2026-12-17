@@ -123,6 +123,7 @@ mod tests {
             quote: None,
             block_errors: false,
             lazy: false,
+            repeat: false,
             ghost: None,
         }
     }

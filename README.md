@@ -93,6 +93,7 @@ claptap --guide both --layout azerty   # keyboard + hands guide (--hands for sho
 | Key | Action |
 |-----|--------|
 | `tab` | restart |
+| `r` | on the results screen: the same words again (no personal best; a quote: the same quote) |
 | `ctrl+backspace` (or `ctrl+w`, `alt+backspace`) | delete the current word |
 | `esc` | normal mode (orange `NORMAL` badge): the option bar gets focus; in zen mode, ends the test |
 | `←→` / `hl`, `enter` | in normal mode: move, pick an option |

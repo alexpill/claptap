@@ -142,6 +142,8 @@ pub struct App {
     pub quote: Option<Quote>,
     /// The quote the next restart types instead of a random one (picked in the palette).
     quote_next: Option<Quote>,
+    /// The current test replays the last one's words (`r` on the results screen).
+    pub repeat: bool,
     /// Punctuation and numbers in the words; the config bar toggles them for the session.
     pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
@@ -315,6 +317,7 @@ impl App {
             text_next: None,
             quote: None,
             quote_next: None,
+            repeat: false,
             extras: Extras {
                 punctuation: config.punctuation,
                 numbers: config.numbers,
@@ -485,7 +488,35 @@ impl App {
         }
         self.screen = Screen::Playing;
         self.error = None;
+        self.repeat = false;
         self.load_pace();
+    }
+
+    /// The results screen offers to type the same words again: time, words and quote modes.
+    pub fn can_repeat(&self) -> bool {
+        matches!(self.screen, Screen::Results(_))
+            && matches!(self.mode, Mode::Time | Mode::Words | Mode::Quote)
+    }
+
+    /// Types the last test's words again. A quote is just typed again (its personal bests are
+    /// per quote already); time and words runs are marked `repeat` and set no personal best.
+    pub fn repeat(&mut self) {
+        if !self.can_repeat() {
+            return;
+        }
+        if self.mode == Mode::Quote {
+            self.quote_next = self.quote.clone();
+            self.restart();
+            return;
+        }
+        let Game::Typing(test) = &self.game else { return };
+        // Time mode: the words generated so far, more random ones follow if you go further.
+        let words = test.words.clone();
+        self.restart();
+        if let Game::Typing(test) = &mut self.game {
+            test.words = words;
+        }
+        self.repeat = true;
     }
 
     /// Reads the personal best the pace caret races, when `pace = "pb"`.
@@ -560,6 +591,7 @@ impl App {
             block_errors: self.config.errors == Errors::Block
                 && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
             lazy: self.config.lazy && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
+            repeat: self.repeat,
         };
         match (self.mode, &self.text) {
             (m, _) if m.has_words() => {
@@ -1422,6 +1454,7 @@ impl App {
                 self.menu = Some(0);
             }
             KeyCode::Tab => self.restart(),
+            KeyCode::Char('r') if !ctrl && self.can_repeat() => self.repeat(),
             // Ctrl+Backspace reaches us as Ctrl+H or Ctrl+Backspace depending on the terminal; Alt+Backspace and Ctrl+W like a shell.
             KeyCode::Backspace | KeyCode::Char('h' | 'w')
                 if ctrl || key.modifiers.contains(KeyModifiers::ALT) && key.code == KeyCode::Backspace =>
@@ -2358,6 +2391,58 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(records[0].block_errors);
         assert!(records[0].accuracy < 100.0);
+    }
+
+    #[test]
+    fn repeat_types_the_same_words_without_a_pb() {
+        let dir = std::env::temp_dir().join(format!("claptap-repeat-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Words, 2);
+        app.history_path = Some(path.clone());
+        press(&mut app, KeyCode::Char('r'));
+        assert!(!app.repeat, "nothing to repeat while typing");
+        let type_all = |app: &mut App| {
+            let Game::Typing(test) = &app.game else { panic!() };
+            let text = test.words.join(" ");
+            for c in text.chars() {
+                press(app, KeyCode::Char(c));
+            }
+        };
+        type_all(&mut app);
+        assert!(matches!(app.screen, Screen::Results(_)));
+        assert!(app.can_repeat());
+        let Game::Typing(test) = &app.game else { panic!() };
+        let words = test.words.clone();
+        press(&mut app, KeyCode::Char('r'));
+        assert!(matches!(app.screen, Screen::Playing));
+        assert!(app.repeat);
+        let Game::Typing(test) = &app.game else { panic!() };
+        assert_eq!(test.words, words);
+        type_all(&mut app);
+        assert_eq!(app.pb, None, "a repeat sets no personal best");
+        press(&mut app, KeyCode::Tab);
+        assert!(!app.repeat, "tab is a new test");
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            records.iter().map(|r| r.repeat).collect::<Vec<_>>(),
+            [false, true]
+        );
+    }
+
+    #[test]
+    fn repeat_on_a_quote_types_it_again() {
+        let mut app = app(Mode::Quote, 30);
+        let first = app.quote.clone();
+        assert!(first.is_some());
+        let Game::Typing(test) = &app.game else { panic!() };
+        let text = test.words.join(" ");
+        for c in text.chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.quote, first);
+        assert!(!app.repeat, "quote personal bests are per quote already");
     }
 
     #[test]

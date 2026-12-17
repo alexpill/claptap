@@ -46,6 +46,9 @@ pub struct Record {
     /// Run with `lazy = true`: accented letters accepted their base letter. Left out when off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub lazy: bool,
+    /// Time / words run typed again from the results screen (`r`): same words, so no personal best.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub repeat: bool,
     /// Quote mode: the run as a ghost to race later, see `Test::ghost`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ghost: Option<Vec<u32>>,
