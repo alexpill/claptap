@@ -8,10 +8,12 @@ on:
 jobs:
   cargo:
     # Most users don't have Nix: plain cargo must work on every platform claptap ships for.
+    # macOS is tested in release.yml before a release is created: its runners are often short
+    # (jobs time out in the queue), so it doesn't hold up pull requests.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

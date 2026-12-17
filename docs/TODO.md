@@ -402,6 +402,8 @@ and run with plain Rust tooling or a downloaded binary, on Linux, macOS and Wind
 
 - [x] CI runs `cargo test` (and clippy) on macOS and Windows too, not only Linux: today only
       the release job builds there, so a platform bug shows up at release time
+  - macOS moved out of PR/main CI into `release.yml` (`test-macos`, before the release is
+    created): its runners were often unavailable and timed out pull requests in the queue.
 - [ ] Publish to crates.io so `cargo install claptap` works (item above), and `cargo binstall`
       picks the release binaries (`[package.metadata.binstall]`)
 - [ ] README install section: binaries and `cargo install` first, Nix after; one line per OS on
