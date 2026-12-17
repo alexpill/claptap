@@ -481,6 +481,7 @@ impl App {
         };
         if let Game::Typing(test) = &mut self.game {
             test.block_errors = self.config.errors == Errors::Block;
+            test.lazy = self.config.lazy;
         }
         self.screen = Screen::Playing;
         self.error = None;
@@ -558,6 +559,7 @@ impl App {
             ghost: None,
             block_errors: self.config.errors == Errors::Block
                 && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
+            lazy: self.config.lazy && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
         };
         match (self.mode, &self.text) {
             (m, _) if m.has_words() => {
@@ -1343,7 +1345,7 @@ impl App {
             Field::Guide => self.guide = c.guide,
             Field::Pace => self.load_pace(),
             // Records and personal bests are kept apart by this setting: a new test.
-            Field::Errors => self.restart(),
+            Field::Errors | Field::Lazy => self.restart(),
             // Read from the config at each draw.
             // Read when a text is loaded.
             Field::TextResume
@@ -2356,6 +2358,29 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(records[0].block_errors);
         assert!(records[0].accuracy < 100.0);
+    }
+
+    #[test]
+    fn lazy_reaches_the_test_and_the_record() {
+        let dir = std::env::temp_dir().join(format!("claptap-lazy-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Words, 1);
+        app.history_path = Some(path.clone());
+        settings::set(&mut app.config, Field::Lazy, "on");
+        app.apply_setting(Field::Lazy);
+        let Game::Typing(test) = &mut app.game else {
+            panic!()
+        };
+        assert!(test.lazy);
+        test.words = vec!["été".into()];
+        for c in "ete".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(records[0].lazy);
+        assert_eq!(records[0].accuracy, 100.0);
     }
 
     #[test]

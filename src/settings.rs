@@ -24,6 +24,7 @@ pub enum Field {
     TextResume,
     Pace,
     Errors,
+    Lazy,
     Layout,
     Guide,
     VimMode,
@@ -53,6 +54,7 @@ pub const GROUPS: &[(&str, &[Field])] = &[
             Field::TextResume,
             Field::Pace,
             Field::Errors,
+            Field::Lazy,
         ],
     ),
     ("keyboard", &[Field::Layout, Field::Guide, Field::VimMode]),
@@ -95,6 +97,7 @@ impl Field {
             Field::TextResume => "text_resume",
             Field::Pace => "pace",
             Field::Errors => "errors",
+            Field::Lazy => "lazy",
             Field::Layout => "layout",
             Field::Guide => "guide",
             Field::VimMode => "vim_mode",
@@ -126,6 +129,7 @@ impl Field {
             }
             Field::Pace => "A second caret to race: your personal best (pb) or a fixed wpm",
             Field::Errors => "A wrong key: allow types it, block waits for the right letter",
+            Field::Lazy => "Accented letters accept their base letter (e for é, c for ç)",
             Field::Layout => "Layout of the on-screen keyboard",
             Field::Guide => "Guide under the words at startup (H cycles it while typing)",
             Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
@@ -166,6 +170,7 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::TextResume => on_off(c.text_resume),
         Field::Pace => c.pace.name(),
         Field::Errors => c.errors.name().into(),
+        Field::Lazy => on_off(c.lazy),
         Field::Layout => c.layout.clone(),
         Field::Guide => c.guide.name().into(),
         Field::VimMode => on_off(c.vim_mode),
@@ -233,6 +238,7 @@ pub fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::Punctuation
         | Field::Numbers
         | Field::TextResume
+        | Field::Lazy
         | Field::VimMode
         | Field::LiveStats
         | Field::BigDigits => {
@@ -288,6 +294,7 @@ pub fn set(c: &mut Config, f: Field, v: &str) -> bool {
         Field::TextResume => on.map(|x| c.text_resume = x),
         Field::Pace => Pace::parse(v).map(|x| c.pace = x),
         Field::Errors => pick(&Errors::ALL, Errors::name, v).map(|x| c.errors = x),
+        Field::Lazy => on.map(|x| c.lazy = x),
         Field::Layout => Some(v).map(|x| c.layout = x.to_string()),
         Field::Guide => pick(&Guide::ALL, Guide::name, v).map(|x| c.guide = x),
         Field::VimMode => on.map(|x| c.vim_mode = x),
@@ -344,6 +351,7 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
             other => other.name().into(),
         },
         Field::VimMode => c.vim_mode.into(),
+        Field::Lazy => c.lazy.into(),
         Field::LineWidth => (c.line_width as i64).into(),
         Field::Lines => (c.lines as i64).into(),
         Field::LineSpacing => (c.line_spacing as i64).into(),
@@ -529,6 +537,7 @@ mod tests {
         c.live_stats = false;
         c.caret = Caret::Underline;
         c.big_digits = true;
+        c.lazy = true;
         c.pace = Pace::Wpm(95);
         set_text(&mut c, Field::WordsDir, " ~/my lists ");
         set_text(&mut c, Field::BooksDir, "~/Books");

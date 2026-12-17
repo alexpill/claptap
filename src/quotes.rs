@@ -165,21 +165,12 @@ pub fn search(quotes: &[Quote], query: &str) -> Vec<usize> {
 }
 
 /// Lowercase without the accents of the built-in languages (`Übermenschen` → `ubermenschen`).
-/// shortcut: a hand-written table, not Unicode decomposition; extend it if a user list needs more.
 fn fold(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .map(|c| match c {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
-            'ç' => 'c',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ñ' => 'n',
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            'ý' | 'ÿ' => 'y',
             '’' => '\'',
-            c => c,
+            c => crate::typing::base_letter(c),
         })
         .collect()
 }

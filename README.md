@@ -143,6 +143,7 @@ time = 60                # seconds, time and stratagem modes
 words = 50               # words mode
 pace = "pb"              # pace caret: off, pb (your personal best) or a speed like 80
 errors = "block"         # a wrong key waits for the right letter (default: allow)
+lazy = true              # e is enough for é, c for ç (on a keyboard without accents)
 lang = "french_1k"
 layout = "azerty"
 guide = "both"           # off, keyboard, hands or both: the guide under the words

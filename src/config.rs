@@ -29,6 +29,8 @@ pub struct Config {
     pub pace: Pace,
     /// What a wrong key does: typed (allow) or refused until the right one (block).
     pub errors: Errors,
+    /// Accented letters accept their base letter (`e` for `é`).
+    pub lazy: bool,
     pub layout: String,
     /// On-screen guide under the words: off, keyboard, hands or both.
     pub guide: Guide,
@@ -71,6 +73,7 @@ impl Default for Config {
             text_resume: true,
             pace: Pace::Off,
             errors: Errors::Allow,
+            lazy: false,
             layout: "qwerty".into(),
             guide: Guide::Off,
             vim_mode: true,
@@ -118,6 +121,9 @@ pace = "off"
 # A wrong key: "allow" types it (go back and fix it or leave it), "block" counts the error
 # but the caret waits for the right letter. Personal bests keep the two apart.
 errors = "allow"
+# Lazy mode: an accented letter accepts its base letter (e for é, c for ç), for French and
+# others on a keyboard without them. Personal bests keep lazy runs apart.
+lazy = false
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"
 # Guide under the words at startup: "off", "keyboard", "hands" or "both" (H cycles them)

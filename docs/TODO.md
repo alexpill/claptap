@@ -132,7 +132,11 @@ The short list, in suggested order. Each item lives in its phase below with the 
     the on-screen keyboard keep showing the expected key; unit-tested.
 - [ ] Other difficulty options: confidence mode (no backspace), blind mode (errors not shown while
       typing), fail the test under a minimum wpm or accuracy
-- [ ] Lazy mode: accented letters accept their base letter (`e` for `é`), useful for French on a qwerty board
+- [x] Lazy mode: accented letters accept their base letter (`e` for `é`), useful for French on a qwerty board
+  - `lazy = true` in config, settings screen and palette. `Test::lazy`: the base letter types the
+    accented one, so the view and stats see a match; the next-key hint shows the base letter.
+    `typing::base_letter` (also used by quote search) keeps the case; `œ`, `æ`, `ß` stay as they
+    are. Records carry `lazy` (optional field) and personal bests keep lazy runs apart.
 - [ ] Repeat test: same words again (key on the results screen), not saved as a separate personal best
 
 ## Phase 2b — On-screen keyboard
