@@ -38,11 +38,15 @@ pub fn same_key(a: &Record, b: &Record) -> bool {
 
 /// The best speed among `records` with the same settings as `key`.
 pub fn best(records: &[Record], key: &Record) -> Option<f64> {
+    best_run(records, key).map(|r| r.wpm)
+}
+
+/// The fastest run among `records` with the same settings as `key`; the first one on a tie.
+pub fn best_run<'a>(records: &'a [Record], key: &Record) -> Option<&'a Record> {
     records
         .iter()
         .filter(|r| same_key(key, r))
-        .map(|r| r.wpm)
-        .reduce(f64::max)
+        .reduce(|a, b| if b.wpm > a.wpm { b } else { a })
 }
 
 /// `record` against the `previous` runs; `None` for modes without personal bests.
@@ -79,6 +83,7 @@ mod tests {
             chapter: None,
             quote: None,
             block_errors: false,
+            ghost: None,
         }
     }
 

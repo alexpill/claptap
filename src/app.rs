@@ -18,7 +18,7 @@ use crate::stats;
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
 use crate::theme::Theme;
-use crate::typing::{Errors, Limit, Pace, Stats, Test};
+use crate::typing::{Errors, Limit, Pace, Racer, Stats, Test};
 use crate::words::{self, Extras};
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -150,6 +150,8 @@ pub struct App {
     pub pb: Option<stats::Pb>,
     /// The personal best for the current test's settings, read at each restart when `pace = "pb"`.
     pace_pb: Option<f64>,
+    /// That personal best's ghost, on a quote typed since ghosts are saved (see `Test::ghost`).
+    pace_ghost: Option<Vec<u32>>,
     /// Cursor position in the config bar while it has focus.
     pub menu: Option<usize>,
     /// Keyboard layout, index into `LAYOUTS`.
@@ -335,6 +337,7 @@ impl App {
             history_path: None,
             pb: None,
             pace_pb: None,
+            pace_ghost: None,
             books_path: None,
             langs: words::available(words_dir.as_deref()),
             words_dir,
@@ -487,13 +490,16 @@ impl App {
     /// Reads the personal best the pace caret races, when `pace = "pb"`.
     fn load_pace(&mut self) {
         self.pace_pb = None;
+        self.pace_ghost = None;
         if self.config.pace != Pace::Pb {
             return;
         }
         if let Some(path) = &self.history_path {
             // shortcut: reads the whole history at each restart; keep the bests in memory if it gets slow.
             if let Ok((records, _)) = history::read_from(path) {
-                self.pace_pb = stats::best(&records, &self.record_key());
+                let best = stats::best_run(&records, &self.record_key());
+                self.pace_pb = best.map(|r| r.wpm);
+                self.pace_ghost = best.and_then(|r| r.ghost.clone());
             }
         }
     }
@@ -511,11 +517,22 @@ impl App {
         }
     }
 
-    /// What the pace caret races, for the typing panel's title: `pace 80`, `pace pb 92`.
+    /// What the pace caret follows: the personal best's ghost when it has one, else its speed.
+    pub fn racer(&self) -> Option<Racer<'_>> {
+        let wpm = self.pace_wpm()?;
+        Some(match (&self.config.pace, &self.pace_ghost) {
+            (Pace::Pb, Some(ghost)) => Racer::Ghost(ghost),
+            _ => Racer::Wpm(wpm),
+        })
+    }
+
+    /// What the pace caret races, for the typing panel's title: `pace 80`, `pace pb 92`, or
+    /// `ghost pb 92` when it replays the personal best.
     pub fn pace_label(&self) -> Option<String> {
         let wpm = self.pace_wpm()?;
-        Some(match self.config.pace {
-            Pace::Pb => format!("pace pb {wpm:.0}"),
+        Some(match self.racer()? {
+            Racer::Ghost(_) => format!("ghost pb {wpm:.0}"),
+            _ if self.config.pace == Pace::Pb => format!("pace pb {wpm:.0}"),
             _ => format!("pace {wpm:.0}"),
         })
     }
@@ -538,6 +555,7 @@ impl App {
             numbers: false,
             chapter: None,
             quote: None,
+            ghost: None,
             block_errors: self.config.errors == Errors::Block
                 && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
         };
@@ -1482,6 +1500,9 @@ impl App {
                 record.correct_chars = s.correct_chars;
                 record.incorrect_chars = s.incorrect_chars;
                 record.duration = s.duration;
+                if self.mode == Mode::Quote {
+                    record.ghost = test.ghost(now);
+                }
                 Screen::Results(s)
             }
             Game::Stratagem(drill) => {
@@ -2275,6 +2296,41 @@ mod tests {
         app.mode = Mode::Zen;
         app.config.pace = Pace::Wpm(80);
         assert_eq!(app.pace_wpm(), None, "nothing to pace along in zen");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quote_runs_leave_a_ghost_to_race() {
+        let dir = std::env::temp_dir().join(format!("claptap-ghost-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Time, 30);
+        app.history_path = Some(path.clone());
+        app.select(Item::Mode(Mode::Quote));
+        let Game::Typing(test) = &app.game else { panic!() };
+        for c in test.words.join(" ").chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (records, _) = history::read_from(&path).unwrap();
+        let ghost = records[0].ghost.as_ref().expect("a ghost on quote runs");
+        assert!((1..=20).contains(&ghost.len()));
+        app.config.pace = Pace::Pb;
+        app.quote_next = app.quote.clone();
+        app.restart();
+        assert!(matches!(app.racer(), Some(Racer::Ghost(_))));
+        assert!(app.pace_label().unwrap().starts_with("ghost pb "));
+        // Other modes have no ghost: the pb races at its average speed.
+        app.mode = Mode::Words;
+        app.length = 1;
+        app.restart();
+        let Game::Typing(test) = &app.game else { panic!() };
+        for c in test.words[0].clone().chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let (records, _) = history::read_from(&path).unwrap();
+        assert_eq!(records[1].ghost, None);
+        app.restart();
+        assert!(matches!(app.racer(), Some(Racer::Wpm(_))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
