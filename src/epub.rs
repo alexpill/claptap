@@ -4,18 +4,26 @@
 use std::io::Read;
 use std::path::Path;
 
-/// Marks a chapter heading in `Book::text`: `CHAPTER` before its title, `TITLE_END` after.
-pub const CHAPTER: char = '\u{1}';
-pub const TITLE_END: char = '\u{2}';
-/// Headings that start a chapter.
-const CHAPTER_HEADINGS: &[&str] = &["h1", "h2"];
+/// A paragraph made of `TOC` and an index into `Book::toc`: where that entry points.
+pub const TOC: char = '\u{1}';
+/// Starts a paragraph that is a heading (`h1` to `h6`): shown as a title, never typed.
+pub const HEADING: char = '\u{3}';
 
-/// A book's title (from its metadata) and its text, paragraphs separated by blank lines;
-/// each chapter starts with `CHAPTER`, its title, then `TITLE_END` (the title is also text).
+/// An entry of the book's table of contents; `depth` 0 is the top level.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TocEntry {
+    pub depth: usize,
+    pub title: String,
+}
+
+/// A book's title (from its metadata), its text with paragraphs separated by blank lines
+/// (`TOC` and `HEADING` paragraphs among them), and its table of contents. Without a usable
+/// table of contents, each document of the spine gets an untitled entry.
 #[derive(Debug)]
 pub struct Book {
     pub title: Option<String>,
     pub text: String,
+    pub toc: Vec<TocEntry>,
 }
 
 pub fn load(path: &Path) -> Result<Book, String> {
@@ -35,22 +43,123 @@ pub fn load(path: &Path) -> Result<Book, String> {
         .find_map(|t| attr(t, "full-path"))
         .ok_or_else(|| err(&"no rootfile in META-INF/container.xml"))?;
     let opf = read(&opf_path)?;
-    let (title, hrefs) = spine(&opf);
+    let package = spine(&opf);
+    let docs: Vec<String> = package.docs.iter().map(|href| resolve(&opf_path, href)).collect();
+    // Table of contents entries as (depth, title, document, anchor), when there is one.
+    let mut entries: Vec<(usize, String, String, Option<String>)> = package
+        .toc
+        .and_then(|(href, ncx)| {
+            let toc_path = resolve(&opf_path, &href);
+            let xml = read(&toc_path).ok()?;
+            let parsed = if ncx { parse_ncx(&xml) } else { parse_nav(&xml) };
+            Some(
+                parsed
+                    .into_iter()
+                    .map(|(depth, title, href)| {
+                        let anchor = href.split_once('#').map(|(_, a)| percent_decode(a));
+                        (depth, title, resolve(&toc_path, &href), anchor)
+                    })
+                    .filter(|e| docs.contains(&e.2))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    if entries.is_empty() {
+        entries = docs.iter().map(|d| (0, String::new(), d.clone(), None)).collect();
+    }
     let mut text = String::new();
-    let docs: Vec<String> = hrefs
-        .iter()
-        .map(|href| read(&resolve(&opf_path, href)).map(|d| html_to_text(&d)))
-        .collect::<Result<_, _>>()?;
-    // Without chapter headings anywhere, each document of the spine is a chapter.
-    let untitled = !docs.iter().any(|d| d.contains(CHAPTER));
-    for doc in docs {
-        if untitled {
-            text.extend([CHAPTER, TITLE_END]);
-        }
-        text.push_str(&doc);
+    for doc in &docs {
+        let anchors: Vec<(Option<&str>, usize)> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.2 == *doc)
+            .map(|(i, e)| (e.3.as_deref(), i))
+            .collect();
+        text.push_str(&html_to_text(&read(doc)?, &anchors));
         text.push_str("\n\n");
     }
-    Ok(Book { title, text })
+    let toc = entries
+        .into_iter()
+        .map(|(depth, title, ..)| TocEntry {
+            depth,
+            title: title.split_whitespace().collect::<Vec<_>>().join(" "),
+        })
+        .collect();
+    Ok(Book {
+        title: package.title,
+        text,
+        toc,
+    })
+}
+
+/// NCX `navPoint`s as (depth, title, src), in order.
+fn parse_ncx(xml: &str) -> Vec<(usize, String, String)> {
+    let Some(start) = xml.find("<navMap") else {
+        return Vec::new();
+    };
+    let (mut depth, mut title, mut out) = (0usize, String::new(), Vec::new());
+    for piece in xml[start..].split('<').skip(1) {
+        let (tag, text) = piece.split_once('>').unwrap_or((piece, ""));
+        match tag_name(tag).as_str() {
+            "navpoint" if tag.starts_with('/') => depth = depth.saturating_sub(1),
+            "navpoint" => {
+                depth += 1;
+                title.clear();
+            }
+            "text" if !tag.starts_with('/') => title = decode_entities(text),
+            "content" => {
+                if let Some(src) = attr(tag, "src") {
+                    out.push((depth.saturating_sub(1), title.clone(), src));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// EPUB 3 navigation document: the links of its `toc` nav as (depth, title, href), in order;
+/// depth from the nesting of `ol` lists.
+fn parse_nav(xml: &str) -> Vec<(usize, String, String)> {
+    let start = xml
+        .find("toc\"")
+        .and_then(|i| xml[..i].rfind("<nav"))
+        .or_else(|| xml.find("<nav"));
+    let Some(start) = start else {
+        return Vec::new();
+    };
+    let (mut depth, mut link, mut out) = (0usize, None::<(String, String)>, Vec::new());
+    for piece in xml[start..].split('<').skip(1) {
+        let (tag, text) = piece.split_once('>').unwrap_or((piece, ""));
+        let closing = tag.starts_with('/');
+        match tag_name(tag).as_str() {
+            "nav" if closing => break,
+            "ol" if closing => depth = depth.saturating_sub(1),
+            "ol" => depth += 1,
+            "a" if closing => {
+                if let Some((href, title)) = link.take() {
+                    out.push((depth.saturating_sub(1), title, href));
+                }
+                continue;
+            }
+            "a" => link = attr(tag, "href").map(|h| (h, String::new())),
+            _ => {}
+        }
+        if let Some((_, title)) = &mut link {
+            title.push_str(&decode_entities(text));
+        }
+    }
+    out
+}
+
+/// A tag's name, lowercase, without `/` or namespace prefix (`ncx:navPoint` → `navpoint`).
+fn tag_name(tag: &str) -> String {
+    let name = tag
+        .trim_start_matches('/')
+        .split(|c: char| c.is_whitespace() || c == '/')
+        .next()
+        .unwrap_or_default();
+    name.rsplit(':').next().unwrap_or_default().to_ascii_lowercase()
 }
 
 /// Opening tags named `name` (`<name ...>`, any namespace prefix kept as written).
@@ -83,8 +192,16 @@ fn attr(tag: &str, name: &str) -> Option<String> {
     None
 }
 
-/// The title and the spine's document paths (relative to the OPF), skipping non-linear items.
-fn spine(opf: &str) -> (Option<String>, Vec<String>) {
+/// What the OPF says about the book.
+struct Package {
+    title: Option<String>,
+    /// The spine's document paths (relative to the OPF), skipping non-linear items.
+    docs: Vec<String>,
+    /// The table of contents' path and whether it is an NCX (else an EPUB 3 nav document).
+    toc: Option<(String, bool)>,
+}
+
+fn spine(opf: &str) -> Package {
     let title = opf.find("<dc:title").and_then(|i| {
         let rest = &opf[i..];
         let start = rest.find('>')? + 1;
@@ -92,17 +209,36 @@ fn spine(opf: &str) -> (Option<String>, Vec<String>) {
         let t = decode_entities(rest.get(start..end)?.trim());
         (!t.is_empty()).then_some(t)
     });
-    let manifest: Vec<(String, String)> = tags(opf, "item")
+    let items: Vec<&str> = tags(opf, "item").collect();
+    let manifest: Vec<(String, String)> = items
+        .iter()
         .filter_map(|t| Some((attr(t, "id")?, attr(t, "href")?)))
         .collect();
-    let hrefs = tags(opf, "itemref")
+    let docs = tags(opf, "itemref")
         .filter(|t| attr(t, "linear").as_deref() != Some("no"))
         .filter_map(|t| {
             let id = attr(t, "idref")?;
             manifest.iter().find(|(i, _)| *i == id).map(|(_, h)| h.clone())
         })
         .collect();
-    (title, hrefs)
+    // The NCX is more common and lists the same entries; the nav document otherwise.
+    let ncx = items
+        .iter()
+        .find(|t| attr(t, "media-type").as_deref() == Some("application/x-dtbncx+xml"))
+        .and_then(|t| attr(t, "href"))
+        .map(|h| (h, true));
+    let nav = || {
+        items
+            .iter()
+            .find(|t| attr(t, "properties").is_some_and(|p| p.split_whitespace().any(|p| p == "nav")))
+            .and_then(|t| attr(t, "href"))
+            .map(|h| (h, false))
+    };
+    Package {
+        title,
+        docs,
+        toc: ncx.or_else(nav),
+    }
 }
 
 /// `href` relative to the OPF's folder, `..` resolved and `%xx` decoded, without its `#fragment`.
@@ -174,10 +310,19 @@ const BLOCKS: &[&str] = &[
 const SKIPPED: &[&str] = &["head", "script", "style", "svg", "math"];
 
 /// XHTML to plain text: a blank line after each block, other line breaks become spaces.
+/// Headings become one `HEADING` paragraph each; `anchors` are table of contents entries
+/// (element id, or the document's start for `None`) put as `TOC` paragraphs where they point.
 // shortcut: a hand-written scanner, not an XML parser; good enough for EPUB XHTML, switch to a
 // real parser (quick-xml) if books show up that it reads wrong.
-pub fn html_to_text(html: &str) -> String {
-    let mut out = String::new();
+pub fn html_to_text(html: &str, anchors: &[(Option<&str>, usize)]) -> String {
+    let marker = |i: usize| format!("\n\n{TOC}{i}\n\n");
+    let mut out: String = anchors
+        .iter()
+        .filter(|a| a.0.is_none())
+        .map(|a| marker(a.1))
+        .collect();
+    // Where the open heading starts: an anchor inside it goes before it.
+    let mut heading: Option<usize> = None;
     let mut rest = html;
     while let Some(lt) = rest.find('<') {
         push_text(&mut out, &rest[..lt]);
@@ -209,11 +354,31 @@ pub fn html_to_text(html: &str) -> String {
                 .unwrap_or("");
             continue;
         }
-        if BLOCKS.contains(&name.as_str()) {
-            out.push_str("\n\n");
+        if !closing && let Some(id) = attr(tag, "id").or_else(|| attr(tag, "name")) {
+            for (_, i) in anchors.iter().filter(|a| a.0 == Some(id.as_str())) {
+                let at = heading.unwrap_or(out.len());
+                let m = marker(*i);
+                out.insert_str(at, &m);
+                if let Some(h) = &mut heading {
+                    *h += m.len();
+                }
+            }
         }
-        if CHAPTER_HEADINGS.contains(&name.as_str()) && !self_closing {
-            out.push(if closing { TITLE_END } else { CHAPTER });
+        let is_heading =
+            name.len() == 2 && name.starts_with('h') && matches!(name.as_bytes()[1], b'1'..=b'6');
+        if is_heading && !self_closing {
+            out.push_str("\n\n");
+            heading = if closing {
+                None
+            } else {
+                let at = out.len();
+                out.push(HEADING);
+                Some(at)
+            };
+            continue;
+        }
+        if BLOCKS.contains(&name.as_str()) {
+            out.push_str(if heading.is_some() { " " } else { "\n\n" });
         }
     }
     push_text(&mut out, rest);
@@ -284,18 +449,54 @@ mod tests {
     fn html_blocks_become_paragraphs() {
         let html = r#"<?xml version="1.0"?><!DOCTYPE html><html><head><title>No</title>
             <style>p { color: red }</style></head><body>
-            <h1 class="t">Chapter&#160;1</h1><!-- a <p> comment -->
+            <h1 id="t">Chapter&#160;1</h1><!-- a <p> comment -->
             <p>It was a <em>dark</em>
             and stormy night&hellip;</p><p>Tom &amp; Jerry&#x2019;s<br/>end</p>
             <script type="x">var x = "<p>";</script></body></html>"#;
-        let paragraphs = crate::text::paragraphs(&html_to_text(html).replace([CHAPTER, TITLE_END], ""));
+        let paragraphs = crate::text::paragraphs(&html_to_text(html, &[(Some("t"), 0), (None, 1)]));
         assert_eq!(
             paragraphs,
             vec![
-                vec!["Chapter", "1"],
+                vec!["\u{1}1"],
+                vec!["\u{1}0"],
+                vec!["\u{3}Chapter", "1"],
                 vec!["It", "was", "a", "dark", "and", "stormy", "night…"],
                 vec!["Tom", "&", "Jerry’s"],
                 vec!["end"],
+            ]
+        );
+    }
+
+    #[test]
+    fn table_of_contents() {
+        let ncx = r#"<ncx><docTitle><text>Book</text></docTitle><navMap>
+            <navPoint id="a"><navLabel><text>Part &amp; One</text></navLabel><content src="p1.xhtml"/>
+              <navPoint id="b"><navLabel><text>Chapter 1</text></navLabel><content src="c1.xhtml#x"/></navPoint>
+            </navPoint>
+            <navPoint id="c"><navLabel><text>Notes</text></navLabel><content src="n.xhtml"/></navPoint>
+            </navMap></ncx>"#;
+        let expected = vec![
+            (0, "Part & One".to_string(), "p1.xhtml".to_string()),
+            (1, "Chapter 1".into(), "c1.xhtml#x".into()),
+            (0, "Notes".into(), "n.xhtml".into()),
+        ];
+        assert_eq!(parse_ncx(ncx), expected);
+        let nav = r#"<html><body><nav epub:type="landmarks"><ol><li><a href="x.xhtml">Cover</a></li></ol></nav>
+            <nav epub:type="toc" id="toc"><ol><li><a href="p1.xhtml">Part <em>&amp;</em> One</a>
+            <ol><li><a href="c1.xhtml#x">Chapter 1</a></li></ol></li>
+            <li><a href="n.xhtml">Notes</a></li></ol></nav></body></html>"#;
+        assert_eq!(parse_nav(nav), expected);
+    }
+
+    #[test]
+    fn anchors_in_a_heading_go_before_it() {
+        let html = r#"<h2><a id="c2"/>CHAPTER II.<br/>The Pool</h2><p>Text</p>"#;
+        assert_eq!(
+            crate::text::paragraphs(&html_to_text(html, &[(Some("c2"), 4)])),
+            vec![
+                vec!["\u{1}4"],
+                vec!["\u{3}CHAPTER", "II.", "The", "Pool"],
+                vec!["Text"]
             ]
         );
     }
@@ -316,9 +517,10 @@ mod tests {
             <item id="cover" href="cover.xhtml"/><item id="css" href="style.css"/></manifest>
             <spine toc="ncx"><itemref idref="cover" linear="no"/><itemref idref="c1"/>
             <itemref idref="c2" /></spine></package>"#;
-        let (title, hrefs) = spine(opf);
-        assert_eq!(title.as_deref(), Some("Le Grand & Meaulnes"));
-        assert_eq!(hrefs, ["text/ch1.xhtml", "text/ch%202.xhtml"]);
+        let package = spine(opf);
+        assert_eq!(package.title.as_deref(), Some("Le Grand & Meaulnes"));
+        assert_eq!(package.docs, ["text/ch1.xhtml", "text/ch%202.xhtml"]);
+        assert_eq!(package.toc, None);
         assert_eq!(
             resolve("OEBPS/content.opf", "text/ch%202.xhtml#p3"),
             "OEBPS/text/ch 2.xhtml"
@@ -368,14 +570,10 @@ mod tests {
         );
         let book = load(&path).unwrap();
         assert_eq!(book.title.as_deref(), Some("Book"));
-        let words: Vec<String> =
-            crate::text::paragraphs(&book.text.replace([CHAPTER, TITLE_END], "")).concat();
-        assert_eq!(words, ["One", "First.", "Second."]);
-        assert_eq!(
-            book.text.matches(CHAPTER).count(),
-            1,
-            "the h1 is the only chapter mark"
-        );
+        let words: Vec<String> = crate::text::paragraphs(&book.text).concat();
+        assert_eq!(words, ["\u{1}0", "\u{3}One", "First.", "\u{1}1", "Second."]);
+        // No table of contents: an untitled entry per document.
+        assert_eq!(book.toc.len(), 2);
         std::fs::write(dir.join("bad.epub"), "not a zip").unwrap();
         assert!(load(&dir.join("bad.epub")).unwrap_err().contains("not an EPUB"));
         std::fs::remove_dir_all(&dir).unwrap();

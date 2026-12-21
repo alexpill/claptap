@@ -41,6 +41,22 @@ pub fn position(books: &Books, key: &str, words: usize) -> usize {
         .rem_euclid(words.max(1))
 }
 
+/// Where to start `source`: its saved position, else one saved before titles and front matter
+/// were left out of the typed text, moved to the same word.
+pub fn resume(books: &Books, source: &crate::text::Source) -> usize {
+    let words = source.words.len();
+    match &source.legacy {
+        Some(legacy) if !books.contains_key(&source.key) => books.get(&legacy.key).map_or(0, |e| {
+            if e.position >= e.words {
+                0
+            } else {
+                legacy.position(e.position).min(words).rem_euclid(words.max(1))
+            }
+        }),
+        _ => position(books, &source.key, words),
+    }
+}
+
 /// Sets one entry and writes the file (through a temp file, so a crash never truncates it).
 pub fn save(path: &Path, key: &str, entry: Entry) -> std::io::Result<()> {
     let mut books = read(path);
