@@ -950,10 +950,8 @@ impl App {
             }
         }
         let mut out = Vec::new();
-        let modes = Mode::ALL
-            .into_iter()
-            .chain(self.text.is_some().then_some(Mode::Text));
-        for m in modes {
+        // Text mode without a text opens the book list first (`select`).
+        for m in Mode::ALL.into_iter().chain([Mode::Text]) {
             out.push(entry(
                 format!("mode {}", m.name()),
                 current(m == self.mode),
@@ -2306,6 +2304,23 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(app.chapters.is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn palette_text_mode_without_text_opens_books() {
+        let mut app = app(Mode::Time, 30);
+        app.open_palette(PaletteList::Main);
+        for c in "mode text".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert_eq!(app.palette_matches()[0].command, Command::Mode(Mode::Text));
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            app.palette
+                .as_ref()
+                .is_some_and(|p| matches!(p.list, PaletteList::Books))
+        );
+        assert_eq!(app.mode, Mode::Time, "the mode changes once a book is opened");
     }
 
     #[test]
