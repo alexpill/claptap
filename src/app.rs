@@ -468,9 +468,7 @@ impl App {
     /// Switches to text mode on `source`.
     pub fn load_text(&mut self, source: text::Source) {
         self.text_start = match &self.books_path {
-            Some(path) if self.config.text_resume => {
-                books::position(&books::read(path), &source.key, source.words.len())
-            }
+            Some(path) if self.config.text_resume => books::resume(&books::read(path), &source),
             _ => 0,
         };
         self.text = Some(source);

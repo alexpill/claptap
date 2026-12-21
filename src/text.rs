@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::epub::{CHAPTER, TITLE_END};
+use crate::epub::{HEADING, TOC, TocEntry};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chapter {
@@ -24,6 +24,24 @@ pub struct Source {
     pub chapters: Vec<Chapter>,
     /// Hash of the words, the key for the saved reading position.
     pub key: String,
+    /// Words of the file that aren't typed (titles, front matter), for reading positions saved
+    /// when they were: see `Legacy`.
+    pub legacy: Option<Legacy>,
+}
+
+/// The text as typed before titles and front matter were left out: its key, and the indexes
+/// (in all of the file's words, sorted) of the words now left out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Legacy {
+    pub key: String,
+    pub skipped: Vec<usize>,
+}
+
+impl Legacy {
+    /// A position saved under `key` as a position in the words typed now.
+    pub fn position(&self, old: usize) -> usize {
+        old - self.skipped.partition_point(|&s| s < old)
+    }
 }
 
 impl Source {
@@ -72,6 +90,7 @@ impl Source {
             paragraphs: starts,
             chapters: marks,
             key,
+            legacy: None,
         }
     }
 
@@ -104,31 +123,232 @@ pub fn load(path: &Path) -> Result<Source, String> {
         .file_stem()
         .map_or_else(|| "text".into(), |s| s.to_string_lossy().into_owned());
     let is_epub = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
-    let (name, text) = if is_epub {
+    let (name, text, toc) = if is_epub {
         let book = crate::epub::load(path)?;
-        (book.title.unwrap_or(stem), book.text)
+        (book.title.unwrap_or(stem), book.text, book.toc)
     } else {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        (stem, text)
+        (stem, text, Vec::new())
     };
     let text = normalize(&text);
-    let chapters = strip_gutenberg(&text)
-        .split(CHAPTER)
-        .enumerate()
-        .map(|(i, part)| {
-            // Before the first mark there is no heading.
-            let title = match part.split_once(TITLE_END) {
-                Some((title, _)) if i > 0 => title,
-                _ => "",
-            };
-            (title.to_string(), paragraphs(&part.replace(TITLE_END, "")))
-        })
-        .collect();
-    let source = Source::from_chapters(name, chapters);
+    let source = structure(name, &blocks(strip_gutenberg(&text)), &toc);
     if source.words.is_empty() {
         return Err(format!("{}: no text to type", path.display()));
     }
     Ok(source)
+}
+
+/// A paragraph of the text: to type, a heading, or where a table of contents entry points.
+#[derive(Clone, Debug, PartialEq)]
+enum Block {
+    Para(Vec<String>),
+    Heading(Vec<String>),
+    Toc(usize),
+}
+
+fn blocks(text: &str) -> Vec<Block> {
+    raw_paragraphs(text)
+        .into_iter()
+        .filter_map(|mut words| {
+            if let Some(i) = words[0].strip_prefix(TOC) {
+                return i.parse().ok().map(Block::Toc);
+            }
+            match words[0].strip_prefix(HEADING) {
+                Some(first) => {
+                    words[0] = first.to_string();
+                    words.retain(|w| !w.is_empty());
+                    Some(Block::Heading(glue_quotes(words)))
+                }
+                None => Some(Block::Para(glue_quotes(words))),
+            }
+        })
+        .collect()
+}
+
+/// What a table of contents entry is to the typed text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Role {
+    /// Not the book itself (cover, contents, notes...): left out, with its sub-entries.
+    Matter,
+    /// Holds chapters and little text of its own (`Part one`): its text opens its first chapter.
+    Part,
+    Chapter,
+    /// Inside a chapter: typed as part of it.
+    Section,
+}
+
+/// A part holds fewer words than this before its first sub-entry.
+const PART_WORDS: usize = 30;
+/// Text before the first table of contents entry shorter than this is a title page.
+const FRONT_WORDS: usize = 300;
+
+/// Words of entry titles that aren't the book (`Contents`, `Notes et bibliographie`).
+const MATTER_WORDS: &[&str] = &[
+    "cover",
+    "couverture",
+    "title",
+    "titlepage",
+    "titre",
+    "contents",
+    "toc",
+    "matières",
+    "matieres",
+    "sommaire",
+    "copyright",
+    "notes",
+    "note",
+    "bibliographie",
+    "bibliography",
+    "index",
+    "auteur",
+    "author",
+    "références",
+    "references",
+    "colophon",
+];
+/// Words that can join them (`Table des matières`, `Du même auteur`).
+const MATTER_FILLERS: &[&str] = &[
+    "page", "de", "des", "du", "la", "le", "les", "et", "table", "même", "of", "the", "and", "by", "also",
+];
+
+/// A table of contents title that isn't the book itself: front or back matter, or the title
+/// page (the book's own title).
+fn is_matter(title: &str, book: &str) -> bool {
+    let lower = title.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    (!words.is_empty() && fold(title) == fold(book))
+        || (words.iter().any(|w| MATTER_WORDS.contains(w))
+            && words
+                .iter()
+                .all(|w| MATTER_WORDS.contains(w) || MATTER_FILLERS.contains(w)))
+}
+
+/// Lowercase letters and digits only, to compare titles written differently.
+fn fold(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Each table of contents entry's role, from its title, its sub-entries and its own words.
+fn roles(toc: &[TocEntry], own_words: &[usize], book: &str) -> Vec<Role> {
+    let mut roles: Vec<Option<Role>> = vec![None; toc.len()];
+    for i in 0..toc.len() {
+        if roles[i].is_some() {
+            continue;
+        }
+        let children = toc.get(i + 1).is_some_and(|e| e.depth > toc[i].depth);
+        let role = if is_matter(&toc[i].title, book) {
+            Role::Matter
+        } else if children && own_words[i] < PART_WORDS {
+            Role::Part
+        } else {
+            Role::Chapter
+        };
+        roles[i] = Some(role);
+        if role != Role::Part {
+            let inner = if role == Role::Matter {
+                Role::Matter
+            } else {
+                Role::Section
+            };
+            for j in i + 1..toc.len() {
+                if toc[j].depth <= toc[i].depth {
+                    break;
+                }
+                roles[j] = Some(inner);
+            }
+        }
+    }
+    roles.into_iter().map(|r| r.unwrap_or(Role::Chapter)).collect()
+}
+
+/// Chapters from the blocks: headings are never typed, nor what isn't the book (`Role`), nor
+/// the paragraphs that repeat an entry's title (titles set as bold paragraphs).
+fn structure(name: String, blocks: &[Block], toc: &[TocEntry]) -> Source {
+    // Every word of the file in order (what was typed before), and each block's first index.
+    let mut all: Vec<String> = Vec::new();
+    let mut own_words = vec![0; toc.len()];
+    let mut current: Option<usize> = None;
+    let mut starts = Vec::with_capacity(blocks.len());
+    for b in blocks {
+        starts.push(all.len());
+        match b {
+            Block::Toc(i) => current = Some(*i).filter(|&i| i < toc.len()),
+            Block::Para(w) => {
+                if let Some(i) = current {
+                    own_words[i] += w.len();
+                }
+                all.extend(w.iter().cloned());
+            }
+            Block::Heading(w) => all.extend(w.iter().cloned()),
+        }
+    }
+    let roles = roles(toc, &own_words, &name);
+    let has_chapters = roles.contains(&Role::Chapter);
+    let front: usize = blocks
+        .iter()
+        .take_while(|b| !matches!(b, Block::Toc(_)))
+        .map(|b| if let Block::Para(w) = b { w.len() } else { 0 })
+        .sum();
+    // The role of the text being read: before any entry, the front matter.
+    let mut role = if has_chapters && front < FRONT_WORDS {
+        Role::Matter
+    } else {
+        Role::Chapter
+    };
+    let mut title = String::new();
+    let mut chapters: Vec<(String, Vec<Vec<String>>)> = vec![(String::new(), Vec::new())];
+    // A part's own text (an epigraph), typed at the start of its first chapter.
+    let mut pending: Vec<Vec<String>> = Vec::new();
+    let mut skipped = Vec::new();
+    for (b, &start) in blocks.iter().zip(&starts) {
+        match b {
+            Block::Toc(i) if *i < toc.len() => {
+                role = roles[*i];
+                title = fold(&toc[*i].title);
+                if role == Role::Chapter {
+                    chapters.push((toc[*i].title.clone(), std::mem::take(&mut pending)));
+                }
+            }
+            Block::Toc(_) => {}
+            Block::Heading(w) => skipped.extend(start..start + w.len()),
+            Block::Para(w) => {
+                // A title set as a paragraph, maybe in several: each a piece of the entry's title.
+                let f = fold(&w.join(" "));
+                let repeats_title = !f.is_empty() && title.contains(&f);
+                if repeats_title {
+                    title = title.replacen(&f, "", 1);
+                }
+                if repeats_title || role == Role::Matter {
+                    skipped.extend(start..start + w.len());
+                } else {
+                    title.clear();
+                    match role {
+                        Role::Part => pending.push(w.clone()),
+                        _ => chapters.last_mut().unwrap().1.push(w.clone()),
+                    }
+                }
+            }
+        }
+    }
+    chapters.last_mut().unwrap().1.append(&mut pending);
+    let mut source = Source::from_chapters(name.clone(), chapters);
+    if source.words.is_empty() {
+        // Everything looked like front matter: type it all rather than nothing.
+        return Source::from_chapters(name, vec![(String::new(), vec![all])]);
+    }
+    if !skipped.is_empty() {
+        source.legacy = Some(Legacy {
+            key: key(&all),
+            skipped,
+        });
+    }
+    source
 }
 
 /// The book between Project Gutenberg's `*** START OF ...` and `*** END OF ...` lines, without
@@ -205,6 +425,11 @@ pub fn typable(word: &str) -> String {
 /// like hard-wrapped text files. A quote mark left alone by French spacing (`« mot »`) is glued
 /// to its word.
 pub fn paragraphs(text: &str) -> Vec<Vec<String>> {
+    raw_paragraphs(text).into_iter().map(glue_quotes).collect()
+}
+
+/// Paragraphs as words, quotes not glued yet.
+fn raw_paragraphs(text: &str) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut current: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -218,9 +443,6 @@ pub fn paragraphs(text: &str) -> Vec<Vec<String>> {
     }
     if !current.is_empty() {
         out.push(current);
-    }
-    for words in &mut out {
-        *words = glue_quotes(std::mem::take(words));
     }
     out
 }
@@ -296,6 +518,107 @@ mod tests {
         );
         // Already glued quotes are left as they are.
         assert_eq!(paragraphs("\"a b\" c")[0], ["\"a", "b\"", "c"]);
+    }
+
+    fn entry(depth: usize, title: &str) -> TocEntry {
+        TocEntry {
+            depth,
+            title: title.into(),
+        }
+    }
+
+    #[test]
+    fn book_structure_from_the_table_of_contents() {
+        let toc = [
+            entry(0, "My Book"),
+            entry(0, "Contents"),
+            entry(0, "Part One"),
+            entry(1, "Chapter 1 – The Start"),
+            entry(1, "Chapter 2"),
+            entry(2, "A section"),
+            entry(0, "Notes et bibliographie"),
+            entry(1, "Chapitre 1"),
+        ];
+        let p = |s: &str| Block::Para(s.split(' ').map(String::from).collect());
+        // Enough words for a chapter with sections, not a part.
+        let long = ["w"; 30].join(" ");
+        let h = |s: &str| Block::Heading(s.split(' ').map(String::from).collect());
+        let blocks = vec![
+            p("Front page"),
+            Block::Toc(0),
+            h("MY BOOK"),
+            Block::Toc(1),
+            p("Chapter 1, The Start"),
+            Block::Toc(2),
+            h("PART ONE"),
+            p("Epigraph."),
+            Block::Toc(3),
+            // A title set as two bold paragraphs.
+            p("Chapter 1 -"),
+            p("The Start"),
+            p("It begins."),
+            Block::Toc(4),
+            h("Chapter 2"),
+            p(&long),
+            Block::Toc(5),
+            p("A section"),
+            p("More."),
+            Block::Toc(6),
+            p("1. A note."),
+            Block::Toc(7),
+            p("2. Another."),
+        ];
+        let s = structure("My Book".into(), &blocks, &toc);
+        let mut expected = vec!["Epigraph.", "It", "begins."];
+        expected.extend(["w"; 30]);
+        expected.push("More.");
+        assert_eq!(s.words, expected, "the part's epigraph opens its first chapter");
+        let titles: Vec<&str> = s.chapters.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Chapter 1 – The Start", "Chapter 2"]);
+        assert_eq!(s.chapters[1].start, 3);
+        // Positions saved on all the words move to the same word.
+        let all: Vec<String> = blocks
+            .iter()
+            .flat_map(|b| match b {
+                Block::Para(w) | Block::Heading(w) => w.clone(),
+                Block::Toc(_) => Vec::new(),
+            })
+            .collect();
+        let legacy = s.legacy.unwrap();
+        assert_eq!(legacy.key, key(&all));
+        let at = |w: &str| all.iter().position(|x| x == w).unwrap();
+        assert_eq!(legacy.position(0), 0);
+        assert_eq!(legacy.position(at("Epigraph.")), 0);
+        assert_eq!(legacy.position(at("begins.")), 2);
+        assert_eq!(legacy.position(at("More.")), 33);
+    }
+
+    #[test]
+    fn matter_titles() {
+        for t in [
+            "Table des matières",
+            "NOTES ET BIBLIOGRAPHIE",
+            "Page titre",
+            "Contents",
+            "the book",
+        ] {
+            assert!(is_matter(t, "The Book"), "{t}");
+        }
+        for t in [
+            "Notes from Underground",
+            "Chapter 1",
+            "Note de l'auteur sur sa vie",
+            "",
+        ] {
+            assert!(!is_matter(t, "The Book"), "{t}");
+        }
+    }
+
+    #[test]
+    fn plain_text_is_kept_whole() {
+        let s = structure("t".into(), &blocks("Short.\n\nText."), &[]);
+        assert_eq!(s.words, ["Short.", "Text."]);
+        assert_eq!(s.legacy, None);
     }
 
     #[test]

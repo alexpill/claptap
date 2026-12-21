@@ -261,8 +261,17 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
       pick a chapter to jump to
   - `c` in normal mode; the top bar shows `ch 4/15`.
 - [ ] Chapters in `.txt` files (lines like `CHAPTER I` / `Chapitre 1` alone in their paragraph)
-- [ ] Title pages split into several chapters when an EPUB uses `h2` for the author line: merge
-      chapters of a few words into the next one
+- [x] Title pages split into several chapters when an EPUB uses `h2` for the author line
+  - Chapters now come from the EPUB's table of contents (`toc.ncx`, else the EPUB 3 nav), see below.
+- [x] Only the book is typed: chapters from the table of contents, titles never typed
+  - Headings (`h1`-`h6`) and paragraphs repeating an entry's title (titles set in bold) are shown,
+    not typed. An entry with sub-entries and under 30 words of its own is a part: its
+    sub-entries are the chapters. Cover, title page, contents, notes, bibliography (`is_matter`)
+    and a short text before the first entry are left out. Each spine document is an untitled
+    chapter when there's no table of contents.
+  - Positions saved before move to the same word (`text::Legacy`); checked on three real books.
+    Per-chapter stats of older sessions may land on other chapters (chapter indexes changed).
+- [ ] Footnote calls glued to words (`Rousseau1`): drop links to notes whose text is a number
 - [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
 - [x] Untitled chapters (EPUB without headings) named after their first paragraph when it is short
 
