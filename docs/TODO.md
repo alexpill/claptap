@@ -271,6 +271,10 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
     chapter when there's no table of contents.
   - Positions saved before move to the same word (`text::Legacy`); checked on three real books.
     Per-chapter stats of older sessions may land on other chapters (chapter indexes changed).
+- [x] Titles shown in the text, read but not typed: parts and chapters in the accent color,
+      sections and other headings dim, on their own lines (`text::Aside`, `App::text_asides`)
+  - The caret goes from the last word before a title to the first one after it; titles right
+    above the caret's line stay in view. Front and back matter stay out, as before.
 - [ ] Footnote calls glued to words (`Rousseau1`): drop links to notes whose text is a number
 - [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
 - [x] Untitled chapters (EPUB without headings) named after their first paragraph when it is short

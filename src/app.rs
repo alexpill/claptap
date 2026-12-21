@@ -1388,6 +1388,22 @@ impl App {
         (&source.words[start..end], breaks)
     }
 
+    /// Titles shown among the running session's words, as (index in the test's words, title);
+    /// the text's last ones (`THE END`) at the end, once the session reaches it.
+    pub fn text_asides(&self) -> Vec<(usize, &text::Aside)> {
+        let (Mode::Text, Some(source), Game::Typing(test)) = (self.mode, &self.text, &self.game) else {
+            return Vec::new();
+        };
+        let end = self.text_start + test.words.len();
+        let last = if end >= source.words.len() { end } else { end - 1 };
+        source
+            .asides
+            .iter()
+            .filter(|a| a.at >= self.text_start && a.at <= last)
+            .map(|a| (a.at - self.text_start, a))
+            .collect()
+    }
+
     pub fn paragraph_breaks(&self) -> Vec<usize> {
         let (Mode::Text, Some(source), Game::Typing(test)) = (self.mode, &self.text, &self.game) else {
             return Vec::new();
@@ -2124,6 +2140,34 @@ mod tests {
         let p = app.text_progress(now).unwrap();
         assert_eq!(p.left, Some(25.0));
         assert_eq!(p.chapter.unwrap().left, Some(25.0));
+    }
+
+    #[test]
+    fn text_asides_follow_the_session() {
+        let mut app = app(Mode::Time, 30);
+        let mut source = text::Source::new("book".into(), vec!["a".into(), "b".into(), "c".into()]);
+        let aside = |at: usize, text: &str| text::Aside {
+            at,
+            text: text.into(),
+            major: true,
+        };
+        source.asides = vec![aside(0, "One"), aside(2, "Two"), aside(3, "The end")];
+        app.load_text(source);
+        let shown = |app: &App| {
+            app.text_asides()
+                .iter()
+                .map(|(i, a)| (*i, a.text.clone()))
+                .collect::<Vec<_>>()
+        };
+        // The whole text is loaded: the last title comes after the last word.
+        assert_eq!(
+            shown(&app),
+            [(0, "One".into()), (2, "Two".into()), (3, "The end".into())]
+        );
+        // A session from word 2 shows the titles from there, at their index in it.
+        app.text_start = 2;
+        app.restart();
+        assert_eq!(shown(&app), [(0, "Two".into()), (1, "The end".into())]);
     }
 
     #[test]
