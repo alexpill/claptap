@@ -184,8 +184,9 @@ pub fn base_letter(c: char) -> char {
 pub enum Racer<'a> {
     /// A steady speed, in wpm.
     Wpm(f64),
-    /// A replay of an earlier run on the same text, see `Test::ghost`.
-    Ghost(&'a [u32]),
+    /// A replay of an earlier run on the same text, see `Test::ghost`: `points` cover `chars`
+    /// characters, and the caret stops there once the replay is over.
+    Ghost { points: &'a [u32], chars: usize },
 }
 
 /// A ghost has at most this many points, and fewer on short texts so a part keeps at least
@@ -528,7 +529,7 @@ impl Test {
         Some(match racer {
             // Same unit as `wpm()`: five characters, spaces included, per word.
             Racer::Wpm(wpm) => (wpm * 5.0 / 60.0 * secs) as usize,
-            Racer::Ghost(points) => ghost_chars(points, self.text_len(), secs),
+            Racer::Ghost { points, chars } => ghost_at(points, chars, secs),
         })
     }
 
@@ -547,20 +548,31 @@ impl Test {
     }
 
     /// The whole text's length, spaces between words included.
-    fn text_len(&self) -> usize {
+    pub fn text_len(&self) -> usize {
         self.words.iter().map(|w| w.chars().count() + 1).sum::<usize>() - 1
     }
 
-    /// This finished run as a ghost to race later on the same text: the text is cut into equal
-    /// parts (`GHOST_POINTS` at most, `GHOST_PART` characters at least), and each point is when
-    /// the caret first got through a part, in milliseconds since the first keystroke. The last
-    /// point is the run's duration, so the replay ends with the run; in between it's
-    /// approximate, the pace caret goes straight from one point to the next.
+    /// Characters a ghost (see `ghost`) covers: the whole text, or in time mode what was typed
+    /// before the timer ended.
+    pub fn ghost_span(&self) -> usize {
+        if matches!(self.limit, Limit::Time(_)) {
+            self.caret().min(self.text_len())
+        } else {
+            self.text_len()
+        }
+    }
+
+    /// This finished run as a ghost to race later on the same text: the covered text (see
+    /// `ghost_span`) is cut into equal parts (`GHOST_POINTS` at most, `GHOST_PART` characters
+    /// at least), and each point is when the caret first got through a part, in milliseconds
+    /// since the first keystroke. The last point is the run's duration, so the replay ends with
+    /// the run; in between it's approximate, the pace caret goes straight from one point to the
+    /// next.
     pub fn ghost(&self, now: Instant) -> Option<Vec<u32>> {
         if !self.finished() || self.is_zen() {
             return None;
         }
-        let total = self.text_len();
+        let total = self.ghost_span();
         let n = (total / GHOST_PART).clamp(1, GHOST_POINTS);
         let ms = |secs: f64| (secs * 1000.0).round() as u32;
         let mut points: Vec<u32> = (1..n)
@@ -614,15 +626,15 @@ impl Test {
     }
 }
 
-/// Where a ghost (see `Test::ghost`) is after `secs` on a text of `total` characters.
-fn ghost_chars(points: &[u32], total: usize, secs: f64) -> usize {
+/// Where a ghost (see `Test::ghost`) is after `secs`, covering `chars` characters.
+fn ghost_at(points: &[u32], chars: usize, secs: f64) -> usize {
     let n = points.len() as f64;
     let ms = secs * 1000.0;
     let Some(k) = points.iter().position(|&p| ms < p as f64) else {
-        return total;
+        return chars;
     };
     let (from, to) = (if k == 0 { 0.0 } else { points[k - 1] as f64 }, points[k] as f64);
-    let part = total as f64 / n;
+    let part = chars as f64 / n;
     (part * (k as f64 + (ms - from) / (to - from))) as usize
 }
 
@@ -732,7 +744,10 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         t.type_char('a', start);
         // Parts of 19 / 3 characters: 6.33 in the first second, then 6.33 more in 3 s.
-        let ghost = Racer::Ghost(&[1000, 4000, 4500]);
+        let ghost = Racer::Ghost {
+            points: &[1000, 4000, 4500],
+            chars: 19,
+        };
         assert_eq!(t.pace_chars(ghost, at(500)), Some(3));
         assert_eq!(t.pace_chars(ghost, at(1000)), Some(6));
         assert_eq!(t.pace_chars(ghost, at(2500)), Some(9));
@@ -740,6 +755,32 @@ mod tests {
         assert_eq!(t.pace_position(ghost, at(2500)), Some((1, 4)));
         assert_eq!(t.pace_position(ghost, at(9000)), None, "past the last word");
         assert_eq!(t.pace_gap(ghost, at(1000)), Some(-5));
+    }
+
+    #[test]
+    fn time_ghost_covers_only_the_typed_part_and_stops() {
+        let mut t = test(&["abcd", "efgh", "ijkl"], Limit::Time(10));
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        type_str(&mut t, "abcd e", start, 100);
+        assert!(t.tick(at(10_000)));
+        assert_eq!(t.ghost_span(), 6, "what was typed, not the whole text");
+        let ghost = t.ghost(at(10_000)).unwrap();
+        assert_eq!(ghost, vec![10_000]);
+        // The repeat replays the same words; its ghost stops where the first run stopped.
+        let mut repeat = test(&["abcd", "efgh", "ijkl"], Limit::Time(10));
+        repeat.type_char('a', start);
+        let racer = Racer::Ghost {
+            points: &ghost,
+            chars: t.ghost_span(),
+        };
+        assert_eq!(repeat.pace_position(racer, at(5000)), Some((0, 3)));
+        assert_eq!(repeat.pace_position(racer, at(10_000)), Some((1, 1)));
+        assert_eq!(
+            repeat.pace_position(racer, at(60_000)),
+            Some((1, 1)),
+            "after the ghost's end the caret stops"
+        );
     }
 
     #[test]

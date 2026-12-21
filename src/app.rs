@@ -125,6 +125,13 @@ pub enum Item {
     Keyboard,
 }
 
+/// The finished run a repeat races: its ghost points, the characters they cover and its speed.
+struct RepeatGhost {
+    points: Vec<u32>,
+    chars: usize,
+    wpm: f64,
+}
+
 pub struct App {
     pub game: Game,
     pub screen: Screen,
@@ -144,6 +151,8 @@ pub struct App {
     quote_next: Option<Quote>,
     /// The current test replays the last one's words (`r` on the results screen).
     pub repeat: bool,
+    /// The ghost of the finished run a repeat is racing, if any.
+    repeat_ghost: Option<RepeatGhost>,
     /// Punctuation and numbers in the words; the config bar toggles them for the session.
     pub extras: Extras,
     /// Error shown in the help line (history save, bad word list).
@@ -318,6 +327,7 @@ impl App {
             quote: None,
             quote_next: None,
             repeat: false,
+            repeat_ghost: None,
             extras: Extras {
                 punctuation: config.punctuation,
                 numbers: config.numbers,
@@ -501,6 +511,7 @@ impl App {
         self.screen = Screen::Playing;
         self.error = None;
         self.repeat = false;
+        self.repeat_ghost = None;
         self.load_pace();
     }
 
@@ -512,23 +523,33 @@ impl App {
 
     /// Types the last test's words again. A quote is just typed again (its personal bests are
     /// per quote already); time and words runs are marked `repeat` and set no personal best.
-    pub fn repeat(&mut self) {
+    /// When pace isn't off, the pace caret replays the run being repeated.
+    pub fn repeat(&mut self, now: Instant) {
         if !self.can_repeat() {
             return;
         }
-        if self.mode == Mode::Quote {
+        let (words, ghost, chars, wpm) = match (&self.screen, &self.game) {
+            (Screen::Results(stats), Game::Typing(test)) => (
+                (self.mode != Mode::Quote).then(|| test.words.clone()),
+                test.ghost(now),
+                test.ghost_span(),
+                stats.wpm,
+            ),
+            _ => return,
+        };
+        if let Some(words) = words {
+            self.restart();
+            if let Game::Typing(test) = &mut self.game {
+                test.words = words;
+            }
+            self.repeat = true;
+        } else {
             self.quote_next = self.quote.clone();
             self.restart();
-            return;
         }
-        let Game::Typing(test) = &self.game else { return };
-        // Time mode: the words generated so far, more random ones follow if you go further.
-        let words = test.words.clone();
-        self.restart();
-        if let Game::Typing(test) = &mut self.game {
-            test.words = words;
+        if let Some(points) = ghost {
+            self.repeat_ghost = Some(RepeatGhost { points, chars, wpm });
         }
-        self.repeat = true;
     }
 
     /// Reads the personal best the pace caret races, when `pace = "pb"`.
@@ -551,8 +572,11 @@ impl App {
     /// The pace caret's speed for the current test, in wpm; `None` hides it. Zen has no
     /// target to pace along, stratagem rounds no words.
     pub fn pace_wpm(&self) -> Option<f64> {
-        if matches!(self.mode, Mode::Zen | Mode::Stratagem) {
+        if matches!(self.mode, Mode::Zen | Mode::Stratagem) || self.config.pace == Pace::Off {
             return None;
+        }
+        if let Some(ghost) = &self.repeat_ghost {
+            return Some(ghost.wpm);
         }
         match self.config.pace {
             Pace::Off => None,
@@ -561,21 +585,37 @@ impl App {
         }
     }
 
-    /// What the pace caret follows: the personal best's ghost when it has one, else its speed.
+    /// What the pace caret follows: a repeat's last run, the personal best's ghost when it has
+    /// one, else a steady speed.
     pub fn racer(&self) -> Option<Racer<'_>> {
         let wpm = self.pace_wpm()?;
+        if let Some(ghost) = &self.repeat_ghost {
+            return Some(Racer::Ghost {
+                points: &ghost.points,
+                chars: ghost.chars,
+            });
+        }
+        let Game::Typing(test) = &self.game else {
+            return None;
+        };
         Some(match (&self.config.pace, &self.pace_ghost) {
-            (Pace::Pb, Some(ghost)) => Racer::Ghost(ghost),
+            (Pace::Pb, Some(ghost)) => Racer::Ghost {
+                points: ghost,
+                chars: test.text_len(),
+            },
             _ => Racer::Wpm(wpm),
         })
     }
 
-    /// What the pace caret races, for the typing panel's title: `pace 80`, `pace pb 92`, or
-    /// `ghost pb 92` when it replays the personal best.
+    /// What the pace caret races, for the typing panel's title: `pace 80`, `pace pb 92`,
+    /// `ghost pb 92` when it replays the personal best, or `ghost last 87` for a repeat.
     pub fn pace_label(&self) -> Option<String> {
         let wpm = self.pace_wpm()?;
+        if self.repeat_ghost.is_some() {
+            return Some(format!("ghost last {wpm:.0}"));
+        }
         Some(match self.racer()? {
-            Racer::Ghost(_) => format!("ghost pb {wpm:.0}"),
+            Racer::Ghost { .. } => format!("ghost pb {wpm:.0}"),
             _ if self.config.pace == Pace::Pb => format!("pace pb {wpm:.0}"),
             _ => format!("pace {wpm:.0}"),
         })
@@ -1488,7 +1528,7 @@ impl App {
                 self.menu = Some(0);
             }
             KeyCode::Tab => self.restart(),
-            KeyCode::Char('r') if !ctrl && self.can_repeat() => self.repeat(),
+            KeyCode::Char('r') if !ctrl && self.can_repeat() => self.repeat(now),
             // Ctrl+Backspace reaches us as Ctrl+H or Ctrl+Backspace depending on the terminal; Alt+Backspace and Ctrl+W like a shell.
             KeyCode::Backspace | KeyCode::Char('h' | 'w')
                 if ctrl || key.modifiers.contains(KeyModifiers::ALT) && key.code == KeyCode::Backspace =>
@@ -2387,7 +2427,7 @@ mod tests {
         app.config.pace = Pace::Pb;
         app.quote_next = app.quote.clone();
         app.restart();
-        assert!(matches!(app.racer(), Some(Racer::Ghost(_))));
+        assert!(matches!(app.racer(), Some(Racer::Ghost { .. })));
         assert!(app.pace_label().unwrap().starts_with("ghost pb "));
         // Other modes have no ghost: the pb races at its average speed.
         app.mode = Mode::Words;
@@ -2475,9 +2515,141 @@ mod tests {
         for c in text.chars() {
             press(&mut app, KeyCode::Char(c));
         }
+        app.config.pace = Pace::Wpm(80);
         press(&mut app, KeyCode::Char('r'));
         assert_eq!(app.quote, first);
         assert!(!app.repeat, "quote personal bests are per quote already");
+        assert!(
+            matches!(app.racer(), Some(Racer::Ghost { .. })),
+            "a quote repeat still races the run being repeated"
+        );
+        assert!(app.pace_label().unwrap().starts_with("ghost last "));
+    }
+
+    #[test]
+    fn repeat_races_the_run_being_repeated() {
+        let mut app = app(Mode::Words, 2);
+        app.config.pace = Pace::Wpm(80);
+        let start = Instant::now();
+        let at = |ms| start + std::time::Duration::from_millis(ms);
+        let key = |app: &mut App, c: char, now| {
+            app.on_key(KeyEvent::from(KeyCode::Char(c)), now);
+        };
+        let text = match &app.game {
+            Game::Typing(test) => test.words.join(" "),
+            _ => panic!(),
+        };
+        for (i, c) in text.chars().enumerate() {
+            key(&mut app, c, at(i as u64 * 100));
+        }
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (ghost_a, chars_a, wpm_a) = match (&app.game, &app.screen) {
+            (Game::Typing(test), Screen::Results(stats)) => {
+                (test.ghost(at(10_000)).unwrap(), test.ghost_span(), stats.wpm)
+            }
+            _ => panic!(),
+        };
+        key(&mut app, 'r', at(10_000));
+        assert!(app.repeat && matches!(app.screen, Screen::Playing));
+        assert_eq!(
+            app.racer(),
+            Some(Racer::Ghost {
+                points: ghost_a.as_slice(),
+                chars: chars_a
+            }),
+            "a repeat races its ghost whatever pace says"
+        );
+        assert_eq!(
+            app.pace_wpm(),
+            Some(wpm_a),
+            "the ghost's speed is the repeated run's"
+        );
+        assert_eq!(app.pace_label(), Some(format!("ghost last {wpm_a:.0}")));
+        // Finish the repeat slower: pressing r again races the latest run, not the first.
+        for (i, c) in text.chars().enumerate() {
+            key(&mut app, c, at(20_000 + i as u64 * 250));
+        }
+        let (ghost_b, chars_b, wpm_b) = match (&app.game, &app.screen) {
+            (Game::Typing(test), Screen::Results(stats)) => {
+                (test.ghost(at(40_000)).unwrap(), test.ghost_span(), stats.wpm)
+            }
+            _ => panic!(),
+        };
+        assert_ne!(ghost_b, ghost_a);
+        key(&mut app, 'r', at(40_000));
+        assert_eq!(
+            app.racer(),
+            Some(Racer::Ghost {
+                points: ghost_b.as_slice(),
+                chars: chars_b
+            })
+        );
+        assert_eq!(app.pace_label(), Some(format!("ghost last {wpm_b:.0}")));
+        // Pace off still hides the caret, and turning it back on restores the repeat's ghost.
+        app.config.pace = Pace::Off;
+        assert_eq!(app.racer(), None);
+        assert_eq!(app.pace_label(), None);
+        app.config.pace = Pace::Pb;
+        assert_eq!(
+            app.racer(),
+            Some(Racer::Ghost {
+                points: ghost_b.as_slice(),
+                chars: chars_b
+            })
+        );
+        assert_eq!(app.pace_label(), Some(format!("ghost last {wpm_b:.0}")));
+    }
+
+    #[test]
+    fn repeat_in_time_mode_replays_words_and_ghost_stops() {
+        let mut app = app(Mode::Time, 10);
+        app.config.pace = Pace::Wpm(80);
+        let start = Instant::now();
+        let at = |ms| start + std::time::Duration::from_millis(ms);
+        let (words, typed) = match &app.game {
+            Game::Typing(test) => (
+                test.words.clone(),
+                format!("{} {}", test.words[0], test.words[1].chars().next().unwrap()),
+            ),
+            _ => panic!(),
+        };
+        for (i, c) in typed.chars().enumerate() {
+            app.on_key(KeyEvent::from(KeyCode::Char(c)), at(i as u64 * 100));
+        }
+        app.tick(at(10_000));
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (ghost, span, text_len) = match &app.game {
+            Game::Typing(test) => (
+                test.ghost(at(10_000)).unwrap(),
+                test.ghost_span(),
+                test.text_len(),
+            ),
+            _ => panic!(),
+        };
+        assert_eq!(span, typed.chars().count(), "the ghost covers what was typed");
+        assert!(span < text_len);
+        app.on_key(KeyEvent::from(KeyCode::Char('r')), at(10_000));
+        assert!(app.repeat && matches!(app.screen, Screen::Playing));
+        assert_eq!(
+            app.racer(),
+            Some(Racer::Ghost {
+                points: ghost.as_slice(),
+                chars: span
+            })
+        );
+        let Game::Typing(test) = &mut app.game else {
+            panic!()
+        };
+        assert_eq!(test.words, words, "the repeat replays the generated words");
+        let first = test.words[0].chars().next().unwrap();
+        app.on_key(KeyEvent::from(KeyCode::Char(first)), at(10_000));
+        let Game::Typing(test) = &app.game else { panic!() };
+        let racer = app.racer().unwrap();
+        assert_eq!(
+            test.pace_position(racer, at(25_000)),
+            Some((1, 1)),
+            "after the ghost's end the caret stops where the run stopped"
+        );
     }
 
     #[test]

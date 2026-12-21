@@ -23,7 +23,8 @@ history of every run.
   own; the results show your best with the same settings, or a new one
 - **Pace caret**: a second caret to race, moving at your personal best for the same settings
   (or the same quote) or at a fixed speed; its speed is in the typing panel's title and how far
-  ahead or behind you are in the live stats
+  ahead or behind you are in the live stats. A repeat (`r` on the results screen) races the run
+  being repeated as a ghost
 - **Difficulty options**: confidence mode (no backspace, or no going back to a previous word),
   blind mode (errors shown only on the results screen), and minimum wpm or accuracy that fail
   the test
