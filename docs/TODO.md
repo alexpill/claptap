@@ -280,6 +280,15 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
     whole `epub:type="noteref"` link; `1<sup>er</sup>` stays. Saved positions in such books start
     over (the words' hash changes).
 - [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
+- [ ] Breaks shown in the text, read but not typed: a dim `───` line (like titles, `text::Aside`)
+      for scene breaks (`<hr>`, `* * *` paragraphs) and after an epigraph (quote + attribution
+      right after a chapter title, before its first paragraph)
+- [ ] Find the reading position again after a parser change: when the words' hash is unknown,
+      look for the last words typed (saved with the position) in the new text, instead of
+      `text::Legacy`-style migrations written by hand for each change
+- [ ] Footnotes in text mode: show calls again as a dim superscript `¹` (not typed), and a key to
+      read the note (popup over the words) without losing the place; needs `epub.rs` to keep
+      the call → note target link and the notes' text
 - [x] Untitled chapters (EPUB without headings) named after their first paragraph when it is short
 
 ## Phase 2e — Command palette
