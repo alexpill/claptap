@@ -12,6 +12,7 @@ use crate::history::{self, Record};
 use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::palette;
 use crate::quotes::{self, Quote};
+use crate::results;
 use crate::settings::{self, Field, SaveError};
 use crate::state::State;
 use crate::stats;
@@ -431,6 +432,11 @@ impl App {
             .unwrap_or(0);
         (self.mode, self.length) = (Mode::Quote, i as u64);
         self.restart();
+    }
+
+    /// The test's settings for the results screen's "test" panel.
+    pub fn test_items(&self) -> Vec<String> {
+        results::test_settings(&self.record_key(), &self.mode.length_label(self.length))
     }
 
     /// Switches to text mode on `source`.
@@ -1608,7 +1614,8 @@ impl App {
                 record.accuracy = s.accuracy;
                 record.consistency = s.consistency;
                 record.correct_chars = s.correct_chars;
-                record.incorrect_chars = s.incorrect_chars;
+                // Extras counted as incorrect, as in records written before they were split.
+                record.incorrect_chars = s.incorrect_chars + s.extra_chars;
                 record.duration = s.duration;
                 if self.mode == Mode::Quote {
                     record.ghost = test.ghost(now);

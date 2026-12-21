@@ -27,10 +27,18 @@ pub struct Stats {
     pub raw: f64,
     pub accuracy: f64,
     pub consistency: f64,
+    /// Characters typed in the right place (plus a finished correct word's space).
     pub correct_chars: usize,
+    /// Characters typed in the wrong place.
     pub incorrect_chars: usize,
+    /// Characters typed past the end of their word.
+    pub extra_chars: usize,
+    /// Target characters left out when moving past a word.
+    pub missed_chars: usize,
     pub duration: f64,
     pub samples: Vec<Sample>,
+    /// Up to five words with the most wrong keys and missed characters, most first.
+    pub most_missed: Vec<(String, u32)>,
     /// Set when the run ended early for missing a `min_wpm` or `min_acc` minimum.
     pub failure: Option<Failure>,
 }
@@ -230,6 +238,8 @@ pub struct Test {
     failure: Option<Failure>,
     /// (seconds since start, caret) each time a key moved the caret forward, for `ghost`.
     progress: Vec<(f64, usize)>,
+    /// Wrong keys per word (fixed mistakes still count), for the results screen.
+    word_errors: Vec<u32>,
 }
 
 impl Test {
@@ -300,6 +310,7 @@ impl Test {
             checked_sec: 0,
             failure: None,
             progress: Vec::new(),
+            word_errors: vec![0],
         }
     }
 
@@ -366,6 +377,7 @@ impl Test {
             } else if !self.typed[i].is_empty() {
                 self.typed.push(String::new());
                 self.words.push(String::new());
+                self.word_errors.push(0);
             } else {
                 return;
             }
@@ -379,6 +391,9 @@ impl Test {
             }
             let correct = self.typed[i] == self.words[i];
             self.keystrokes.push((t, correct));
+            if !correct {
+                self.word_errors[i] += 1;
+            }
             self.blocked = self.block_errors && !correct;
             if self.blocked {
                 return;
@@ -387,6 +402,7 @@ impl Test {
                 self.finish_at(now);
             } else {
                 self.typed.push(String::new());
+                self.word_errors.push(0);
                 self.progress.push((t, self.caret()));
             }
             return;
@@ -401,6 +417,9 @@ impl Test {
         };
         let correct = expected == Some(c);
         self.keystrokes.push((t, correct));
+        if !correct {
+            self.word_errors[i] += 1;
+        }
         self.blocked = self.block_errors && !correct;
         if self.blocked {
             return;
@@ -453,6 +472,7 @@ impl Test {
             } else if i > 0 && self.confidence != Confidence::On {
                 self.typed.pop();
                 self.words.pop();
+                self.word_errors.truncate(self.typed.len());
             }
             return;
         }
@@ -463,6 +483,7 @@ impl Test {
         {
             // Only allow going back into a previous word if it has mistakes.
             self.typed.pop();
+            self.word_errors.truncate(self.typed.len());
         }
     }
 
@@ -484,23 +505,55 @@ impl Test {
         }
     }
 
-    /// Characters typed correctly: matching positions in words, plus a space per finished correct word.
-    fn char_counts(&self) -> (usize, usize) {
-        let (mut ok, mut bad) = (0, 0);
+    /// Characters typed correctly, incorrectly, past the end of a word, and missed when moving
+    /// past a word. A finished correct word also counts its space as correct.
+    fn char_counts(&self) -> (usize, usize, usize, usize) {
+        let (mut ok, mut bad, mut extra, mut missed) = (0, 0, 0, 0);
         for (i, typed) in self.typed.iter().enumerate() {
             let target: Vec<char> = self.words[i].chars().collect();
-            for (j, c) in typed.chars().enumerate() {
-                if target.get(j) == Some(&c) {
-                    ok += 1;
-                } else {
-                    bad += 1;
+            let typed_chars: Vec<char> = typed.chars().collect();
+            for (j, c) in typed_chars.iter().enumerate() {
+                match target.get(j) {
+                    Some(want) if want == c => ok += 1,
+                    Some(_) => bad += 1,
+                    None => extra += 1,
                 }
             }
-            if i + 1 < self.typed.len() && *typed == self.words[i] {
-                ok += 1;
+            if i + 1 < self.typed.len() {
+                if *typed == self.words[i] {
+                    ok += 1;
+                }
+                missed += target.len().saturating_sub(typed_chars.len());
             }
         }
-        (ok, bad)
+        (ok, bad, extra, missed)
+    }
+
+    /// Up to five words with the most wrong keys and missed characters, most first; tied
+    /// words keep their order of appearance. Repeated words are combined.
+    fn most_missed(&self) -> Vec<(String, u32)> {
+        let mut counts: Vec<(String, u32)> = Vec::new();
+        for (i, word) in self.words.iter().enumerate() {
+            if word.is_empty() || i >= self.typed.len() {
+                continue;
+            }
+            let mut n = self.word_errors.get(i).copied().unwrap_or(0);
+            if i + 1 < self.typed.len() {
+                let target = word.chars().count();
+                let typed = self.typed[i].chars().count();
+                n += target.saturating_sub(typed) as u32;
+            }
+            if n == 0 {
+                continue;
+            }
+            match counts.iter_mut().find(|(w, _)| w == word) {
+                Some((_, total)) => *total += n,
+                None => counts.push((word.clone(), n)),
+            }
+        }
+        counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        counts.truncate(5);
+        counts
     }
 
     /// Where the pace caret is: (word, character in it), the word's length meaning the space
@@ -596,7 +649,7 @@ impl Test {
 
     pub fn stats(&self, now: Instant) -> Stats {
         let duration = self.elapsed(now);
-        let (correct_chars, incorrect_chars) = self.char_counts();
+        let (correct_chars, incorrect_chars, extra_chars, missed_chars) = self.char_counts();
         let seconds = duration.ceil().max(1.0) as u64;
         let mut samples = Vec::new();
         for s in 1..=seconds {
@@ -619,8 +672,11 @@ impl Test {
             consistency: consistency(&samples.iter().map(|s| s.raw).collect::<Vec<_>>()),
             correct_chars,
             incorrect_chars,
+            extra_chars,
+            missed_chars,
             duration,
             samples,
+            most_missed: self.most_missed(),
             failure: self.failure.clone(),
         }
     }
@@ -1155,6 +1211,60 @@ mod tests {
         type_str(&mut t, "a ", start, 100);
         t.finish(start + Duration::from_secs(1));
         assert!(!t.finished());
+    }
+
+    #[test]
+    fn chars_split_correct_incorrect_extra_missed() {
+        let start = Instant::now();
+        // Word 0 "abcd" typed "abx": a, b correct, x incorrect, d missed; word 1 "ef" exact.
+        let mut t = test(&["abcd", "ef"], Limit::Words(2));
+        type_str(&mut t, "abx ef", start, 10);
+        assert!(t.finished());
+        let s = t.stats(start + Duration::from_secs(1));
+        assert_eq!(
+            (s.correct_chars, s.incorrect_chars, s.extra_chars, s.missed_chars),
+            (4, 1, 0, 1)
+        );
+
+        // Extra characters past the end of a word.
+        let mut t = test(&["ab", "cd"], Limit::Words(2));
+        type_str(&mut t, "abc cd", start, 10);
+        assert!(t.finished());
+        let s = t.stats(start + Duration::from_secs(1));
+        assert_eq!(
+            (s.correct_chars, s.incorrect_chars, s.extra_chars, s.missed_chars),
+            (4, 0, 1, 0)
+        );
+
+        // A perfect run counts its finished word's space as a correct character.
+        let mut t = test(&["ab", "cd"], Limit::Words(2));
+        type_str(&mut t, "ab cd", start, 10);
+        assert!(t.finished());
+        let s = t.stats(start + Duration::from_secs(1));
+        assert_eq!(
+            (s.correct_chars, s.incorrect_chars, s.extra_chars, s.missed_chars),
+            (5, 0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn most_missed_words_count_wrong_keys_and_skipped_letters() {
+        let start = Instant::now();
+        // "on " on "once": wrong space + missed "ce" = 3; "twq " on "two": q + wrong space = 2.
+        let mut t = test(&["once", "two"], Limit::Words(2));
+        type_str(&mut t, "on twq ", start, 10);
+        assert!(t.finished());
+        let s = t.stats(start + Duration::from_secs(1));
+        assert_eq!(s.most_missed, vec![("once".into(), 3), ("two".into(), 2)]);
+
+        // Fixed mistakes still count for the word.
+        let mut t = test(&["ab"], Limit::Words(1));
+        type_str(&mut t, "x", start, 10);
+        t.backspace();
+        type_str(&mut t, "ab", start + Duration::from_millis(100), 10);
+        assert!(t.finished());
+        let s = t.stats(start + Duration::from_secs(1));
+        assert_eq!(s.most_missed, vec![("ab".into(), 1)]);
     }
 
     #[test]

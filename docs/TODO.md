@@ -161,11 +161,16 @@ The short list, in suggested order. Each item lives in its phase below with the 
     panel's title shows `ghost last <wpm>`, and repeating again races the latest run. In time mode
     the ghost covers only what was typed (`Test::ghost_span`) and the caret stops there after the
     run (`Racer::Ghost { chars }`). No new record fields.
-- [ ] Richer results screen: more details and a nicer layout. Ideas: the test's settings (mode,
+- [x] Richer results screen: more details and a nicer layout. Ideas: the test's settings (mode,
       length, word list, punctuation/numbers, lazy, block errors, repeat), characters as
       correct / incorrect / extra / missed, time, the personal best and the gap to it, the slowest
       or most missed words. For a quote, show it properly: the author and the work it comes from
       (today a single dim `— source` line), maybe the year, and the quote's text itself
+  - Boxed panels: big wpm/acc (when they fit), graph, result with signed pb gap, chars split in
+    `typing::Stats`, test settings, up to five most missed words (wrong keys tracked per word in
+    memory; already-corrected mistakes still count, no per-key log), and quote author/work/year
+    with wrapped dim text when it fits. `results::plan` drops quote text, most missed, the quote
+    panel and the big header in that order on small terminals.
 
 ## Phase 2b — On-screen keyboard
 

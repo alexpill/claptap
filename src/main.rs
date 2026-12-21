@@ -8,6 +8,7 @@ mod history;
 mod keyboard;
 mod palette;
 mod quotes;
+mod results;
 mod settings;
 mod state;
 mod stats;
