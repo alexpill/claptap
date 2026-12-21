@@ -13,6 +13,7 @@ use crate::app::{
 };
 use crate::books::{self, Status};
 use crate::display::{self, BIG_HEIGHT, Caret};
+use crate::graph;
 use crate::keyboard::{self, FINGER_NAMES, Guide, Layout as KeyLayout};
 use crate::quotes;
 use crate::results;
@@ -1164,31 +1165,103 @@ fn summary(f: &mut Frame, t: &Theme, title: &str, items: &[(&str, String)], area
     }
 }
 
-/// Line chart from x = 1 to `max_x`, y from 0 to a round value above every point.
-fn chart<'a>(t: &Theme, title: &'a str, datasets: Vec<Dataset<'a>>, max_x: f64, max_y: f64) -> Chart<'a> {
-    let max_x = max_x.max(2.0);
-    let step = if max_y > 10.0 { 10.0 } else { 1.0 };
-    let max_y = (max_y / step).ceil().max(1.0) * step;
-    let precision = if max_y < 10.0 { 1 } else { 0 };
-    let label = |v: f64| Span::from(format!("{v:.precision$}")).fg(t.dim);
-    // The chart's canvas paints its own background (the terminal's unless set).
-    Chart::new(datasets)
+/// What a graph panel draws: line series over x = 1..=`max_x`, and optionally a strip of
+/// errors per x under it.
+struct Graph<'a> {
+    title: &'a str,
+    /// (name, color) of each series, shown in the panel's top border.
+    legend: Vec<(&'a str, &'a str, Color)>,
+    datasets: Vec<Dataset<'a>>,
+    max_x: f64,
+    max_y: f64,
+    /// Errors per x (x = 1 first), drawn as bars under the x axis.
+    errors: Option<&'a [u32]>,
+}
+
+/// A boxed line graph with round y ticks, its legend in the top border, its own x axis with
+/// round ticks, and the error strip. `Chart` only draws the plot and the y axis.
+fn draw_graph(f: &mut Frame, t: &Theme, g: Graph, area: Rect) {
+    let legend: Vec<Span> = g
+        .legend
+        .iter()
+        .flat_map(|(mark, name, color)| {
+            [
+                Span::styled(format!(" {mark} "), Style::new().fg(*color).bold()),
+                Span::styled(format!("{name} "), Style::new().fg(t.dim)),
+            ]
+        })
+        .collect();
+    let block = panel(t, g.title).title(Line::from(legend).right_aligned());
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    // Rows under the plot: the x axis, the error strip, the x labels; dropped when cramped.
+    let strip = g.errors.is_some() && inner.height >= 8;
+    let below = if inner.height >= 6 {
+        2 + u16::from(strip)
+    } else {
+        0
+    };
+    let [plot, axis_row, strip_row, labels_row] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(u16::from(below > 0)),
+        Constraint::Length(u16::from(strip)),
+        Constraint::Length(u16::from(below > 0)),
+    ])
+    .areas(inner);
+
+    let ticks = usize::from(plot.height / 3).clamp(2, 5);
+    let (top, labels) = graph::y_axis(g.max_y, ticks);
+    let label_width = labels
+        .iter()
+        .map(|l| l.chars().count() as u16)
+        .max()
+        .unwrap_or(0)
+        .min(plot.width / 3);
+    let max_x = g.max_x.max(2.0);
+    let chart = Chart::new(g.datasets)
         .style(t.base())
-        .block(panel(t, title))
-        .x_axis(
-            Axis::default()
-                .bounds([1.0, max_x])
-                .labels(["1".to_string().fg(t.dim), format!("{max_x:.0}").fg(t.dim)])
-                .fg(t.dim),
-        )
+        .x_axis(Axis::default().bounds([1.0, max_x]))
         .y_axis(
             Axis::default()
-                .bounds([0.0, max_y])
-                .labels([label(0.0), label(max_y / 2.0), label(max_y)])
+                .bounds([0.0, top])
+                .labels(labels.into_iter().map(|l| Span::from(l).fg(t.dim)))
                 .fg(t.dim),
         )
-        .legend_position(Some(ratatui::widgets::LegendPosition::TopLeft))
-        .hidden_legend_constraints((Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)))
+        .legend_position(None);
+    f.render_widget(chart, plot);
+    if below == 0 {
+        return;
+    }
+
+    // Same columns as the chart: labels, the y axis, then the plot.
+    let graph_x = plot.x + label_width + 1;
+    let graph_width = plot.right().saturating_sub(graph_x);
+    let dim = Style::new().fg(t.dim);
+    let axis = Line::from(vec![
+        Span::raw(" ".repeat(usize::from(label_width))),
+        Span::styled(format!("└{}", "─".repeat(usize::from(graph_width))), dim),
+    ]);
+    f.render_widget(Paragraph::new(axis), axis_row);
+    if let (true, Some(errors)) = (strip, g.errors) {
+        let bars: String = graph::error_columns(errors, max_x, graph_width)
+            .into_iter()
+            .map(graph::error_bar)
+            .collect();
+        let line = Line::from(vec![
+            Span::styled(format!("{:>w$} ", "err", w = usize::from(label_width)), dim),
+            Span::styled(bars, Style::new().fg(t.error)),
+        ]);
+        f.render_widget(Paragraph::new(line), strip_row);
+    }
+    for (col, label) in graph::x_ticks(max_x, graph_width) {
+        let rect = Rect {
+            x: graph_x + col,
+            width: label.chars().count() as u16,
+            ..labels_row
+        };
+        f.render_widget(Paragraph::new(Span::styled(label, dim)), rect);
+    }
 }
 
 fn line<'a>(name: &'a str, color: Color, data: &'a [(f64, f64)]) -> Dataset<'a> {
@@ -1280,27 +1353,21 @@ fn draw_stats_row(f: &mut Frame, app: &App, stats: &Stats, status: Option<(Strin
 fn draw_wpm_chart(f: &mut Frame, t: &Theme, stats: &Stats, area: Rect) {
     let wpm: Vec<(f64, f64)> = stats.samples.iter().map(|s| (s.second as f64, s.wpm)).collect();
     let raw: Vec<(f64, f64)> = stats.samples.iter().map(|s| (s.second as f64, s.raw)).collect();
-    let errors: Vec<(f64, f64)> = stats
-        .samples
-        .iter()
-        .filter(|s| s.errors > 0)
-        .map(|s| (s.second as f64, s.raw))
-        .collect();
+    let errors: Vec<u32> = stats.samples.iter().map(|s| s.errors).collect();
     let max_y = raw.iter().chain(&wpm).map(|p| p.1).fold(0.0, f64::max);
-    let datasets = vec![
-        line("raw", t.dim, &raw),
-        line("wpm", t.accent, &wpm),
-        Dataset::default()
-            .name("errors")
-            .marker(Marker::Dot)
-            .graph_type(GraphType::Scatter)
-            .fg(t.error)
-            .data(&errors),
-    ];
-    f.render_widget(
-        chart(t, "wpm / second", datasets, stats.samples.len() as f64, max_y),
-        area,
-    );
+    let graph = Graph {
+        title: "wpm / second",
+        legend: vec![
+            ("─", "wpm", t.accent),
+            ("─", "raw", t.dim),
+            ("▄", "errors", t.error),
+        ],
+        datasets: vec![line("raw", t.dim, &raw), line("wpm", t.accent, &wpm)],
+        max_x: stats.samples.len() as f64,
+        max_y,
+        errors: Some(&errors),
+    };
+    draw_graph(f, t, graph, area);
 }
 
 fn draw_results(f: &mut Frame, app: &App, stats: &Stats, area: Rect) {
@@ -1461,11 +1528,15 @@ fn draw_stratagem_results(f: &mut Frame, t: &Theme, stats: &DrillStats, pb: Opti
         .map(|(i, t)| ((i + 1) as f64, *t))
         .collect();
     let max_y = times.iter().map(|p| p.1).fold(0.0, f64::max);
-    let datasets = vec![line("seconds", t.accent, &times)];
-    f.render_widget(
-        chart(t, "seconds / stratagem", datasets, times.len() as f64, max_y),
-        bottom,
-    );
+    let graph = Graph {
+        title: "seconds / stratagem",
+        legend: vec![("─", "seconds", t.accent)],
+        datasets: vec![line("seconds", t.accent, &times)],
+        max_x: times.len() as f64,
+        max_y,
+        errors: None,
+    };
+    draw_graph(f, t, graph, bottom);
 }
 
 #[cfg(test)]
@@ -1577,6 +1648,23 @@ mod tests {
         assert_padded(row(&rows, "alpha ×2"), "alpha ×2");
         assert!(rows[stats + 4].starts_with("╭ most missed"));
         assert!(rows[1].contains("test words 10"), "top bar: {:?}", rows[1]);
+    }
+
+    #[test]
+    fn graph_has_its_legend_in_the_border_and_errors_under_the_axis() {
+        let rows = render(&results_app(None));
+        let top = rows.iter().find(|row| row.contains(" wpm / second ")).unwrap();
+        assert!(
+            top.contains("─ wpm  ─ raw  ▄ errors"),
+            "legend in the border: {top:?}"
+        );
+        let axis = rows.iter().position(|row| row.contains("└──")).unwrap();
+        assert!(rows[axis + 1].contains("err"), "error strip under the axis");
+        assert!(
+            rows[axis + 2].contains(" 1 "),
+            "x labels under the strip: {:?}",
+            rows[axis + 2]
+        );
     }
 
     #[test]

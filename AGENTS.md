@@ -46,6 +46,7 @@ Pick the next unchecked item in `docs/TODO.md` in phase order.
 - `src/state.rs` — `state.json`: mode, length, word list and extras of the last run, restored at startup; unit-tested
 - `src/books.rs` — `books.json` reading positions for text mode, per-chapter stats; unit-tested
 - `src/palette.rs` — command palette: fuzzy matching, filtering, recent commands; unit-tested
+- `src/graph.rs` — graph math: round axis ticks, data → column mapping, error strip; unit-tested
 - `src/results.rs` — results screen: test settings, personal-best wording, quote wrapping, layout plan; unit-tested
 - `src/gutenberg.rs` — Project Gutenberg search (OPDS) and EPUB download through `curl`; parsing unit-tested
 
