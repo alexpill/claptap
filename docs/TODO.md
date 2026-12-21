@@ -293,6 +293,10 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 - [ ] Find the reading position again after a parser change: when the words' hash is unknown,
       look for the last words typed (saved with the position) in the new text, instead of
       `text::Legacy`-style migrations written by hand for each change
+- [ ] `tab` (restart) during a text session throws the session away: what was typed since the
+      session started (an EPUB chapter) is lost. Disable restart while typing a text, or ask
+      first, or save the position and the session's stats before restarting; `esc` to finish
+      stays the way out
 - [ ] Footnotes in text mode: show calls again as a dim superscript `¹` (not typed), and a key to
       read the note (popup over the words) without losing the place; needs `epub.rs` to keep
       the call → note target link and the notes' text
@@ -376,14 +380,16 @@ Graph math (ticks, smoothing, scaling) goes in a pure module (`src/graph.rs`) wi
 - [ ] Graph colors that match the theme: today it reuses `accent` (wpm), `dim` (raw, axes) and
       `error`, and doesn't look like the rest of the theme. Add graph colors to `Theme` (wpm, raw,
       errors, axes, legend), set per built-in theme and in `[themes.<name>]`, as part of this redesign
-- [ ] Nice axis ticks: round bounds and steps (0/20/40/60 rather than 0/23.5/47), labels on both axes
+- [x] Nice axis ticks: round bounds and steps (0/20/40/60 rather than 0/23.5/47), labels on both axes
+  - `graph::y_axis` (1/2/5 steps from 0) and `graph::x_ticks` (round seconds at their own column,
+    drawn by `ui::draw_graph` under its own x axis line since `Chart` spaces x labels evenly)
 - [x] Graph background from the theme (the chart's canvas painted the terminal's)
 - [ ] Value-based color gradient on the wpm line (low → high), like btop's cpu graph
 - [ ] Filled area under the main series (braille fill or half-blocks `▄`), line on top
-- [ ] Error markers as a separate thin strip under the graph (`▁▃▅` by error count per second)
+- [x] Error markers as a separate thin strip under the graph (`▁▃▅` by error count per second)
       instead of dots mixed with the lines
 - [ ] Smoothing toggle (moving average over 3 s) for the raw series
-- [ ] Legend in the panel border title, colored by series (`─ wpm ─ raw ✕ errors`)
+- [x] Legend in the panel border title, colored by series (`─ wpm ─ raw ✕ errors`)
 - [ ] Inspect cursor on the results screen: `←→`/`hl` moves a vertical line, a tooltip shows
       second, wpm, raw and errors at that point
 - [ ] Half-block / block render mode for terminals or fonts where braille looks bad (config option)

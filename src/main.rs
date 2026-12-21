@@ -3,6 +3,7 @@ mod books;
 mod config;
 mod display;
 mod epub;
+mod graph;
 mod gutenberg;
 mod history;
 mod keyboard;
