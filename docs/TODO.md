@@ -83,8 +83,12 @@ The short list, in suggested order. Each item lives in its phase below with the 
 - [x] More quotes: German, Spanish, Italian, Portuguese files, and more long ones in French
   - 12 to 20 quotes per new language, three more long French ones (Stendhal, Hugo). Old
     editions keep their spelling (`chapéo`, `daß`): the checker needs the Gutenberg text as is.
-- [ ] More quotes per language (~20 each), e.g. Grimm or Kleist in German, Calderón in Spanish,
-      Verga in Italian, Pessoa in Portuguese, once a public-domain Gutenberg edition is found
+- [x] More quotes per language (~20 each), e.g. Grimm or Kleist in German, Calderón in Spanish,
+      Pessoa in Portuguese
+  - 20 quotes each in Spanish, Italian and Portuguese, 22 in German. Added Grimm and Kleist,
+    Calderón, Pessoa (O Marinheiro, Opiário), Pirandello, D'Annunzio and more Eça de Queirós and
+    Machado de Assis. Verga has only an English translation and an opera libretto on Gutenberg,
+    no Italian edition, so Italian adds Dante, Leopardi, Manzoni, Pirandello and D'Annunzio instead.
 - [x] Quote search: pick a quote by author or words (command palette sub-list)
   - `quote…` lists the quotes of the word list's language (`tab` cycles), hint: author and
     length. Every query word must appear in the text or source, case and accents folded
