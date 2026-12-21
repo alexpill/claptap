@@ -79,27 +79,6 @@ pub fn wrap_items(items: &[String], width: usize) -> Vec<String> {
     lines
 }
 
-/// Wraps plain text on its spaces into lines of at most `width` columns.
-pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    for word in text.split_whitespace() {
-        let len = current.chars().count();
-        if !current.is_empty() && len + 1 + word.chars().count() > width {
-            lines.push(std::mem::take(&mut current));
-        }
-        if !current.is_empty() {
-            current.push(' ');
-        }
-        current.push_str(word);
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
-}
-
 /// A quote's words wrapped into lines of at most `width` columns.
 pub fn quote_lines(quote: &Quote, width: usize) -> Vec<String> {
     let lens: Vec<usize> = quote.words.iter().map(|w| w.chars().count()).collect();
@@ -151,19 +130,66 @@ pub fn pb_info(pb: Pb, unit: &str, value: f64) -> PbInfo {
     }
 }
 
-/// The run's duration: one decimal under 10 s (`2.4s`), whole seconds above (`30s`).
+/// The run's duration: one decimal under 10 s (`2.4s`), whole seconds under a minute (`42s`),
+/// then minutes and seconds (`01:02`).
 pub fn duration(seconds: f64) -> String {
     let tenths = (seconds * 10.0).round() / 10.0;
     if tenths < 10.0 {
         format!("{tenths:.1}s")
-    } else {
+    } else if seconds.round() < 60.0 {
         format!("{seconds:.0}s")
+    } else {
+        let total = seconds.round() as u64;
+        format!("{:02}:{:02}", total / 60, total % 60)
     }
 }
 
-/// Width of the results screen's left column: about half, clamped so the graph keeps room.
-pub fn left_width(width: u16) -> u16 {
-    ((u32::from(width) * 9 / 20).clamp(32, 44) as u16).min(width.saturating_sub(24))
+/// Time spent typing since the app started, as `hh:mm:ss`.
+pub fn session(seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as u64;
+    format!("{:02}:{:02}:{:02}", total / 3600, total / 60 % 60, total % 60)
+}
+
+/// One column of the results' stats row: a long label, a short one for narrow terminals, the value.
+pub struct Stat {
+    pub label: &'static str,
+    pub short: &'static str,
+    pub value: String,
+}
+
+/// Gap between two columns of the stats row.
+pub const STAT_GAP: usize = 2;
+
+/// Labels for the stats row: the long ones when every column fits in `width`, else the short ones.
+pub fn stat_labels(stats: &[Stat], width: usize) -> Vec<&'static str> {
+    let needed = |long: bool| -> usize {
+        stats
+            .iter()
+            .map(|s| {
+                let label = if long { s.label } else { s.short };
+                label.chars().count().max(s.value.chars().count())
+            })
+            .sum::<usize>()
+            + STAT_GAP * stats.len().saturating_sub(1)
+    };
+    let long = needed(true) <= width;
+    stats
+        .iter()
+        .map(|s| if long { s.label } else { s.short })
+        .collect()
+}
+
+/// Widths of the bottom row's panels: (most missed, quote), borders included; 0 = no panel.
+pub fn bottom_widths(width: u16, has_missed: bool, has_quote: bool) -> (u16, u16) {
+    match (has_missed, has_quote) {
+        (true, true) => {
+            let missed = (width / 3).clamp(24, 36).min(width / 2);
+            (missed, width - missed)
+        }
+        (true, false) => (width, 0),
+        (false, true) => (0, width),
+        (false, false) => (0, 0),
+    }
 }
 
 /// What the results screen has to fit when planning its panels.
@@ -171,105 +197,101 @@ pub fn left_width(width: u16) -> u16 {
 pub struct Fit {
     /// Glyph widths of the big wpm and accuracy numbers, when they can be drawn.
     pub big_widths: Option<(u16, u16)>,
-    /// A personal best or failure line goes under the compact summary.
-    pub has_status: bool,
     /// Lines of the quote's credit (0 when these results aren't a quote).
     pub quote_credit_lines: u16,
     /// Wrapped lines of the quote's text (0 when it can't be shown yet).
     pub quote_text_lines: u16,
-    /// Wrapped lines of the test's settings.
-    pub test_lines: u16,
     /// Wrapped lines of the most-missed words; 0 hides that panel.
     pub missed_lines: u16,
 }
 
-/// Heights chosen for the results screen; 0-height panels are dropped.
+/// Rows and columns chosen for the results screen; 0-height parts are dropped.
+///
+/// ```text
+/// ╭ wpm ╮╭ graph ─────────╮   top: the score column and the graph
+/// ╭ acc ╮│                │
+/// ╰─────╯╰────────────────╯
+/// ╭ result ───────────────╮   stats row: raw, consistency, time, chars
+/// ╭ most missed ╮╭ quote ─╮   bottom: shown when there is room
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plan {
+    /// Big wpm and accuracy digits, stacked; else one small score panel.
     pub big: bool,
-    pub header_height: u16,
-    pub main_height: u16,
-    pub quote_height: u16,
+    /// Width of the score column left of the graph.
+    pub score_width: u16,
+    pub top_height: u16,
+    pub stats_height: u16,
+    pub bottom_height: u16,
+    pub show_missed: bool,
     pub show_quote_text: bool,
-    pub left_width: u16,
-    pub chars_height: u16,
-    pub test_height: u16,
-    pub missed_height: u16,
 }
 
-const HEADER_BIG: u16 = 7;
-const HEADER_COMPACT: u16 = 3;
-/// Result panel width needed beside the two big numbers, in columns.
-const RESULT_MIN_WIDTH: u16 = 18;
-/// Main area kept free before giving rows to the quote panel.
-const MIN_MAIN: u16 = 7;
+/// Rows of the stats row: border, labels, values, border.
+pub const STATS_HEIGHT: u16 = 4;
+/// Rows of the small score panel: border, wpm, accuracy, border.
+pub const SCORE_SMALL_HEIGHT: u16 = 4;
+/// Columns of the small score panel.
+const SCORE_SMALL_WIDTH: u16 = 14;
+/// Rows kept for the graph before giving any to the bottom panels.
+const MIN_TOP: u16 = 8;
+/// Columns kept for the graph beside the big digits.
+const MIN_GRAPH_WIDTH: u16 = 30;
+/// The most-missed panel never takes more rows than this, borders included.
+const MAX_MISSED_HEIGHT: u16 = 4;
 
-/// Picks which panels fit, dropping the quote text, the most-missed panel, the quote panel
-/// and finally the big score header as the terminal gets smaller.
+/// Picks which panels fit: the graph keeps at least `MIN_TOP` rows, then the bottom row drops
+/// the quote text, then the most-missed words, then the quote credit; the big digits need
+/// enough rows beside the graph.
 pub fn plan(width: u16, height: u16, fit: Fit) -> Plan {
-    let big = fit.big_widths.is_some_and(|(wpm, acc)| {
-        height >= 17
-            && wpm
-                .saturating_add(2)
-                .saturating_add(acc.saturating_add(2))
-                .saturating_add(RESULT_MIN_WIDTH)
-                <= width
-    });
-    let header_height = if big {
-        HEADER_BIG
+    let stats_height = if height >= SCORE_SMALL_HEIGHT + STATS_HEIGHT {
+        STATS_HEIGHT
     } else {
-        HEADER_COMPACT + u16::from(fit.has_status)
+        0
     };
-    let remaining = height.saturating_sub(header_height);
+    let remaining = height.saturating_sub(stats_height);
 
-    let mut quote_height = 0;
-    let mut show_quote_text = false;
-    if fit.quote_credit_lines > 0 {
-        let credits = fit.quote_credit_lines + 2;
-        let natural = credits + fit.quote_text_lines;
-        let available = remaining.saturating_sub(MIN_MAIN);
-        if available >= natural {
-            quote_height = natural;
-            show_quote_text = true;
-        } else if available >= credits {
-            quote_height = credits;
-        }
-    }
-    let main_height = remaining.saturating_sub(quote_height);
-    let left_width = left_width(width);
+    let missed = (fit.missed_lines + 2).min(MAX_MISSED_HEIGHT);
+    let has_missed = fit.missed_lines > 0;
+    let has_quote = fit.quote_credit_lines > 0;
+    let quote_full = fit.quote_credit_lines + fit.quote_text_lines + 2;
+    let quote_credit = fit.quote_credit_lines + 2;
+    // (bottom height, most missed shown, quote text shown), best first.
+    let options = [(has_missed, true), (has_missed, false), (false, false)].map(|(show_missed, text)| {
+        let quote = if !has_quote {
+            0
+        } else if text {
+            quote_full
+        } else {
+            quote_credit
+        };
+        let missed = if show_missed { missed } else { 0 };
+        (quote.max(missed), show_missed, text && has_quote)
+    });
+    let (bottom_height, show_missed, show_quote_text) = options
+        .into_iter()
+        .filter(|&(h, _, _)| h > 0)
+        .find(|&(h, _, _)| remaining.saturating_sub(h) >= MIN_TOP)
+        .unwrap_or((0, false, false));
+    let top_height = remaining - bottom_height;
 
-    let mut chars_height = 0;
-    let mut test_height = 0;
-    let mut missed_height = 0;
-    if main_height >= 4 {
-        chars_height = 4;
-        let mut rows = main_height - chars_height;
-        if rows >= 3 {
-            // Each panel is only as tall as its content so the graph keeps the height;
-            // leftover rows under the panels stay empty.
-            test_height = (fit.test_lines.max(1) + 2).min(rows);
-            rows -= test_height;
-            let wanted = if fit.missed_lines > 0 {
-                (fit.missed_lines + 2).min(4)
-            } else {
-                0
-            };
-            if wanted > 0 && rows >= 3 {
-                missed_height = wanted.min(rows);
-            }
-        }
-    }
+    let big_width = fit.big_widths.map(|(wpm, acc)| wpm.max(acc) + 2);
+    let big = big_width.is_some_and(|w| {
+        top_height >= 2 * (crate::display::BIG_HEIGHT as u16 + 2) && w + MIN_GRAPH_WIDTH <= width
+    });
+    let score_width = match big_width {
+        Some(w) if big => w,
+        _ => SCORE_SMALL_WIDTH,
+    };
 
     Plan {
         big,
-        header_height,
-        main_height,
-        quote_height,
+        score_width,
+        top_height,
+        stats_height,
+        bottom_height,
+        show_missed,
         show_quote_text,
-        left_width,
-        chars_height,
-        test_height,
-        missed_height,
     }
 }
 
@@ -359,13 +381,11 @@ mod tests {
     }
 
     #[test]
-    fn wrapping_items_and_text() {
+    fn wrapping_items() {
         let items = ["time 30s".to_string(), "english".to_string()];
         assert_eq!(wrap_items(&items, 20), ["time 30s · english"]);
         assert_eq!(wrap_items(&items, 12), ["time 30s", "english"]);
         assert_eq!(wrap_items(&[], 20), Vec::<String>::new());
-        assert_eq!(wrap_text("hello world foo", 10), ["hello", "world foo"]);
-        assert_eq!(wrap_text("", 10), Vec::<String>::new());
     }
 
     #[test]
@@ -407,102 +427,113 @@ mod tests {
     }
 
     #[test]
-    fn duration_shows_tenths_under_ten_seconds() {
+    fn durations_and_session_time() {
         assert_eq!(duration(0.0), "0.0s");
         assert_eq!(duration(2.44), "2.4s");
         assert_eq!(duration(9.9), "9.9s");
         assert_eq!(duration(9.96), "10s", "rounds up to whole seconds");
-        assert_eq!(duration(10.0), "10s");
         assert_eq!(duration(30.0), "30s");
+        assert_eq!(duration(59.4), "59s");
+        assert_eq!(duration(59.6), "01:00", "minutes from 60 s up");
+        assert_eq!(duration(62.0), "01:02");
+        assert_eq!(duration(605.0), "10:05");
+        assert_eq!(session(0.0), "00:00:00");
+        assert_eq!(session(62.4), "00:01:02");
+        assert_eq!(session(3725.0), "01:02:05");
+    }
+
+    #[test]
+    fn stats_row_shortens_its_labels_when_narrow() {
+        let stats = [
+            Stat {
+                label: "consistency",
+                short: "cons",
+                value: "57%".into(),
+            },
+            Stat {
+                label: "incorrect",
+                short: "inc",
+                value: "5".into(),
+            },
+        ];
+        // 11 + 2 + 9 columns with the long labels.
+        assert_eq!(stat_labels(&stats, 22), ["consistency", "incorrect"]);
+        assert_eq!(stat_labels(&stats, 21), ["cons", "inc"]);
+    }
+
+    #[test]
+    fn bottom_row_splits_between_missed_and_quote() {
+        assert_eq!(bottom_widths(120, true, true), (36, 84));
+        assert_eq!(bottom_widths(80, true, true), (26, 54));
+        assert_eq!(bottom_widths(70, true, true), (24, 46));
+        assert_eq!(bottom_widths(80, true, false), (80, 0));
+        assert_eq!(bottom_widths(80, false, true), (0, 80));
     }
 
     #[test]
     fn layout_degrades_by_priority() {
         let fit = Fit {
             big_widths: Some((14, 14)),
-            has_status: true,
-            quote_credit_lines: 0,
-            quote_text_lines: 0,
-            test_lines: 1,
+            quote_credit_lines: 1,
+            quote_text_lines: 2,
             missed_lines: 1,
         };
-        let wide = plan(80, 19, fit);
-        assert!(wide.big);
-        assert_eq!(wide.header_height, HEADER_BIG);
-        assert_eq!(wide.main_height, 12);
-        assert_eq!(wide.left_width, 36);
-        assert_eq!(
-            (wide.chars_height, wide.test_height, wide.missed_height),
-            (4, 3, 3),
-            "panels are only as tall as their content"
-        );
+        // 130×36 terminal: 31 rows for the results.
+        let roomy = plan(130, 31, fit);
+        assert!(roomy.big);
+        assert_eq!(roomy.score_width, 16);
+        assert_eq!(roomy.stats_height, STATS_HEIGHT);
+        assert_eq!(roomy.bottom_height, 5, "credit and two lines of quote text");
+        assert!(roomy.show_missed && roomy.show_quote_text);
+        assert_eq!(roomy.top_height, 22);
 
-        let many_test_lines = plan(80, 19, Fit { test_lines: 4, ..fit });
-        assert_eq!(
-            (
-                many_test_lines.chars_height,
-                many_test_lines.test_height,
-                many_test_lines.missed_height
-            ),
-            (4, 6, 0),
-            "a longer test panel leaves no room for most missed"
-        );
+        // 100×30: 25 rows, still room for everything.
+        let medium = plan(100, 25, fit);
+        assert!(medium.big && medium.show_quote_text);
+        assert_eq!(medium.top_height, 16);
 
-        let small = plan(80, 11, fit);
-        assert!(!small.big, "no room for the big header");
-        assert_eq!(small.header_height, 4);
-        assert_eq!(small.main_height, 7);
-        assert_eq!(
-            (small.chars_height, small.test_height, small.missed_height),
-            (4, 3, 0),
-            "most missed dropped first"
-        );
-
-        let quote = Fit {
-            quote_credit_lines: 1,
-            quote_text_lines: 1,
-            missed_lines: 0,
-            ..fit
-        };
-        let quoted = plan(80, 19, quote);
-        assert_eq!(quoted.quote_height, 4, "a short quote's text fits");
-        assert!(quoted.show_quote_text);
-        assert_eq!(quoted.main_height, 8);
-        let long = plan(
+        // 80×24: 19 rows; the graph keeps 8, the quote text goes first.
+        let small = plan(
             80,
             19,
             Fit {
-                quote_text_lines: 3,
-                ..quote
+                quote_text_lines: 6,
+                ..fit
             },
         );
-        assert_eq!(long.quote_height, 3, "credits fit, long text is dropped");
-        assert!(!long.show_quote_text);
-        assert_eq!(long.main_height, 9);
-        let tall = plan(
-            80,
-            24,
-            Fit {
-                quote_text_lines: 3,
-                ..quote
-            },
-        );
-        assert_eq!(tall.quote_height, 6);
-        assert!(tall.show_quote_text);
-        assert_eq!(tall.main_height, 11);
-        let tiny = plan(80, 11, quote);
-        assert_eq!(tiny.quote_height, 0, "quote panel dropped on tiny terminals");
-        assert_eq!(tiny.main_height, 7);
+        assert!(!small.show_quote_text, "quote text dropped first");
+        assert!(small.show_missed);
+        assert_eq!(small.bottom_height, 3);
+        assert_eq!(small.top_height, 12);
+        assert!(!small.big, "big digits need 14 rows beside the graph");
+        assert_eq!(small.score_width, 14);
 
-        let narrow = plan(70, 19, fit);
-        assert!(narrow.big, "three-digit big numbers still fit in 70 columns");
-        assert_eq!(narrow.left_width, 32);
-        let huge = plan(120, 30, fit);
-        assert_eq!(huge.left_width, 44);
+        let no_quote = Fit {
+            quote_credit_lines: 0,
+            quote_text_lines: 0,
+            missed_lines: 3,
+            ..fit
+        };
+        assert_eq!(plan(80, 19, no_quote).bottom_height, MAX_MISSED_HEIGHT);
+
+        let tiny = plan(70, 11, fit);
+        assert_eq!(tiny.bottom_height, 0, "bottom row dropped on tiny terminals");
+        assert_eq!((tiny.top_height, tiny.stats_height), (7, STATS_HEIGHT));
+
+        let nothing = Fit {
+            quote_credit_lines: 0,
+            quote_text_lines: 0,
+            missed_lines: 0,
+            ..fit
+        };
+        let bare = plan(80, 19, nothing);
+        assert_eq!((bare.bottom_height, bare.top_height), (0, 15));
+
         let four_digits = Fit {
             big_widths: Some((30, 22)),
             ..fit
         };
-        assert!(!plan(70, 19, four_digits).big, "falls back when too wide");
+        assert!(plan(62, 31, four_digits).big);
+        assert!(!plan(61, 31, four_digits).big, "the graph keeps its width");
     }
 }

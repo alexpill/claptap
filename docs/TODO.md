@@ -171,6 +171,12 @@ The short list, in suggested order. Each item lives in its phase below with the 
     memory; already-corrected mistakes still count, no per-key log), and quote author/work/year
     with wrapped dim text when it fits. `results::plan` drops quote text, most missed, the quote
     panel and the big header in that order on small terminals.
+- [x] Results layout closer to Monkeytype's: big wpm over big accuracy in a column left of the
+      graph, which takes the rest of the width and height; one `result` row under them (raw,
+      consistency, time as `mm:ss` from a minute, session time, chars) with the personal best or
+      failure on its bottom border; most missed and the quote side by side below. The top bar
+      names the finished test (a quote says its own length group, not the `all` filter).
+      `results::plan` drops the quote text, most missed, the quote, then the big digits.
 
 ## Phase 2b — On-screen keyboard
 
@@ -355,6 +361,10 @@ the network goes through the system's `curl` (`src/gutenberg.rs`), no HTTP/TLS c
 - [ ] Activity heatmap (runs per day), like a GitHub contribution graph
 - [ ] Store per-second samples in the record (optional field) to replay graphs of past runs
 - [ ] Results: list of the words typed with a mistake; a key starts a practice test made of those words
+- [ ] Results: input history shown on a key (`w`) in place of most missed and the quote, like
+      Monkeytype's word history: every word colored by its own speed (5 buckets with a legend),
+      words with a mistake underlined with what was typed next to them. Needs per-word timing
+- [ ] Results: action line like Monkeytype's buttons (next, repeat, words, practise missed)
 
 ## Phase 3b — Better graphs
 
