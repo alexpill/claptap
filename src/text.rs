@@ -27,6 +27,17 @@ pub struct Source {
     /// Words of the file that aren't typed (titles, front matter), for reading positions saved
     /// when they were: see `Legacy`.
     pub legacy: Option<Legacy>,
+    /// Titles shown in the text but not typed, by word index (sorted).
+    pub asides: Vec<Aside>,
+}
+
+/// A title shown in the text before word `at`, read but not typed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aside {
+    pub at: usize,
+    pub text: String,
+    /// Part or chapter title (else a section or another heading).
+    pub major: bool,
 }
 
 /// The text as typed before titles and front matter were left out: its key, and the indexes
@@ -91,6 +102,7 @@ impl Source {
             chapters: marks,
             key,
             legacy: None,
+            asides: Vec::new(),
         }
     }
 
@@ -306,17 +318,42 @@ fn structure(name: String, blocks: &[Block], toc: &[TocEntry]) -> Source {
     // A part's own text (an epigraph), typed at the start of its first chapter.
     let mut pending: Vec<Vec<String>> = Vec::new();
     let mut skipped = Vec::new();
+    // Words typed so far, where the next title goes.
+    let mut typed = 0;
+    let mut asides = Vec::new();
+    // The current entry's folded title, to tell its own heading from another one.
+    let mut entry = String::new();
     for (b, &start) in blocks.iter().zip(&starts) {
         match b {
             Block::Toc(i) if *i < toc.len() => {
                 role = roles[*i];
-                title = fold(&toc[*i].title);
+                entry = fold(&toc[*i].title);
+                title = entry.clone();
+                if role != Role::Matter && !entry.is_empty() {
+                    asides.push(Aside {
+                        at: typed,
+                        text: toc[*i].title.clone(),
+                        major: role != Role::Section,
+                    });
+                }
                 if role == Role::Chapter {
+                    typed += pending.iter().map(Vec::len).sum::<usize>();
                     chapters.push((toc[*i].title.clone(), std::mem::take(&mut pending)));
                 }
             }
             Block::Toc(_) => {}
-            Block::Heading(w) => skipped.extend(start..start + w.len()),
+            Block::Heading(w) => {
+                skipped.extend(start..start + w.len());
+                // Headings the table of contents doesn't name (`THE END`) are shown too.
+                let f = fold(&w.join(" "));
+                if role != Role::Matter && !f.is_empty() && !entry.contains(&f) {
+                    asides.push(Aside {
+                        at: typed + pending.iter().map(Vec::len).sum::<usize>(),
+                        text: w.join(" "),
+                        major: false,
+                    });
+                }
+            }
             Block::Para(w) => {
                 // A title set as a paragraph, maybe in several: each a piece of the entry's title.
                 let f = fold(&w.join(" "));
@@ -330,7 +367,10 @@ fn structure(name: String, blocks: &[Block], toc: &[TocEntry]) -> Source {
                     title.clear();
                     match role {
                         Role::Part => pending.push(w.clone()),
-                        _ => chapters.last_mut().unwrap().1.push(w.clone()),
+                        _ => {
+                            typed += w.len();
+                            chapters.last_mut().unwrap().1.push(w.clone());
+                        }
                     }
                 }
             }
@@ -342,6 +382,7 @@ fn structure(name: String, blocks: &[Block], toc: &[TocEntry]) -> Source {
         // Everything looked like front matter: type it all rather than nothing.
         return Source::from_chapters(name, vec![(String::new(), vec![all])]);
     }
+    source.asides = asides;
     if !skipped.is_empty() {
         source.legacy = Some(Legacy {
             key: key(&all),
@@ -576,6 +617,21 @@ mod tests {
         let titles: Vec<&str> = s.chapters.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(titles, ["Chapter 1 – The Start", "Chapter 2"]);
         assert_eq!(s.chapters[1].start, 3);
+        // Titles are shown where they stand, before the part's epigraph and each chapter.
+        let asides: Vec<(usize, &str, bool)> = s
+            .asides
+            .iter()
+            .map(|a| (a.at, a.text.as_str(), a.major))
+            .collect();
+        assert_eq!(
+            asides,
+            [
+                (0, "Part One", true),
+                (0, "Chapter 1 – The Start", true),
+                (3, "Chapter 2", true),
+                (33, "A section", false),
+            ]
+        );
         // Positions saved on all the words move to the same word.
         let all: Vec<String> = blocks
             .iter()

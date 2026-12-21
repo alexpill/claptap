@@ -650,13 +650,18 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
     let block = panel(t, &title).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
     let pace = app.racer().and_then(|racer| test.pace_position(racer, now));
-    let (mut lines, (mut cursor_line, cursor_col)) =
+    let (lines, starts, (cursor_line, cursor_col)) =
         word_lines(t, c.caret, test, pace, width as usize, &app.paragraph_breaks());
+    // Text mode: titles between the lines, read but not typed.
+    let (mut lines, mut cursor_line, titles) =
+        with_asides(t, &app.text_asides(), lines, &starts, cursor_line, width as usize);
     // A resumed text: the end of what was typed before, above, read-only.
     let context = context_lines(t, app, width as usize);
     cursor_line += context.len();
     lines.splice(0..0, context);
-    let first = display::first_visible(cursor_line, lines.len(), visible);
+    // Titles right above the caret's line stay in view when they fit.
+    let first = display::first_visible(cursor_line, lines.len(), visible)
+        .min(cursor_line - titles.min(visible.saturating_sub(1)));
     let mut shown = Vec::new();
     for line in lines.into_iter().skip(first).take(visible) {
         if !shown.is_empty() {
@@ -673,6 +678,54 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
             f.set_cursor_position((x, y));
         }
     }
+}
+
+/// `lines` (each starting at word `starts[i]`) with the titles put before the line of their word,
+/// or after the last line for the text's end; the caret's line moved down accordingly, and the
+/// number of title lines right above it.
+fn with_asides(
+    t: &Theme,
+    asides: &[(usize, &crate::text::Aside)],
+    lines: Vec<Line<'static>>,
+    starts: &[usize],
+    cursor_line: usize,
+    width: usize,
+) -> (Vec<Line<'static>>, usize, usize) {
+    if asides.is_empty() {
+        return (lines, cursor_line, 0);
+    }
+    let title = |a: &crate::text::Aside| -> Vec<Line<'static>> {
+        let style = if a.major {
+            Style::new().fg(t.accent).bold()
+        } else {
+            Style::new().fg(t.dim).bold()
+        };
+        let words: Vec<&str> = a.text.split_whitespace().collect();
+        let lens: Vec<usize> = words.iter().map(|w| w.chars().count()).collect();
+        display::wrap(&lens, width, &[])
+            .into_iter()
+            .map(|r| Line::styled(words[r].join(" "), style))
+            .collect()
+    };
+    let (mut out, mut cursor, mut titles) = (Vec::new(), cursor_line, 0);
+    let mut next = asides.iter().peekable();
+    for (i, line) in lines.into_iter().enumerate() {
+        while let Some((_, a)) = next.next_if(|(at, _)| *at <= starts[i]) {
+            let shown = title(a);
+            if i <= cursor_line {
+                cursor += shown.len();
+            }
+            if i == cursor_line {
+                titles += shown.len();
+            }
+            out.extend(shown);
+        }
+        out.push(line);
+    }
+    for (_, a) in next {
+        out.extend(title(a));
+    }
+    (out, cursor, titles)
 }
 
 /// The last lines of `App::text_context`, drawn like typed words.
@@ -749,7 +802,7 @@ fn word_lines(
     pace: Option<(usize, usize)>,
     width: usize,
     breaks: &[usize],
-) -> (Vec<Line<'static>>, (usize, usize)) {
+) -> (Vec<Line<'static>>, Vec<usize>, (usize, usize)) {
     let current = test.typed.len() - 1;
     // A refused wrong key (`errors = "block"`) turns the caret red until the right one.
     let blocked = |style: Style| {
@@ -768,6 +821,7 @@ fn word_lines(
         .map(|(i, w)| w.chars().count().max(typed_chars(i).len()))
         .collect();
     let ranges = display::wrap(&lens, width, breaks);
+    let starts = ranges.iter().map(|r| r.start).collect();
     let cursor_line = display::line_of(&ranges, current);
     let cursor_col = ranges[cursor_line]
         .clone()
@@ -816,7 +870,7 @@ fn word_lines(
         }
         lines.push(line);
     }
-    (lines, (cursor_line, cursor_col))
+    (lines, starts, (cursor_line, cursor_col))
 }
 
 fn centered(area: Rect, width: u16, height: u16) -> Rect {
