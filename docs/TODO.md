@@ -155,7 +155,12 @@ The short list, in suggested order. Each item lives in its phase below with the 
     the test's words (time mode: the ones generated so far, random ones after); their records
     carry `repeat` (optional field) and never count as a personal best (`stats::has_pb`). A quote
     is simply typed again, unmarked: its personal bests are per quote already.
-- [ ] Repeat test: the pace caret races the run being repeated (a ghost of it, like quotes do)
+- [x] Repeat test: the pace caret races the run being repeated (a ghost of it, like quotes do)
+  - `r` keeps the finished run's ghost in memory (`App::repeat`, `RepeatGhost`). While repeating
+    and `pace != "off"`, the pace caret replays it whatever the pace setting says, the typing
+    panel's title shows `ghost last <wpm>`, and repeating again races the latest run. In time mode
+    the ghost covers only what was typed (`Test::ghost_span`) and the caret stops there after the
+    run (`Racer::Ghost { chars }`). No new record fields.
 - [ ] Richer results screen: more details and a nicer layout. Ideas: the test's settings (mode,
       length, word list, punctuation/numbers, lazy, block errors, repeat), characters as
       correct / incorrect / extra / missed, time, the personal best and the gap to it, the slowest
