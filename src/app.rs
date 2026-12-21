@@ -162,6 +162,8 @@ pub struct App {
     pub pb: Option<stats::Pb>,
     /// The personal best for the current test's settings, read at each restart when `pace = "pb"`.
     pace_pb: Option<f64>,
+    /// The text's speed in the history (wpm, seconds), read at each restart in text mode.
+    text_speed: Option<(f64, f64)>,
     /// That personal best's ghost, on a quote typed since ghosts are saved (see `Test::ghost`).
     pace_ghost: Option<Vec<u32>>,
     /// Cursor position in the config bar while it has focus.
@@ -307,6 +309,24 @@ pub struct SettingsView {
     pub editing: Option<String>,
 }
 
+/// A text session's progress, see `App::text_progress`. `left` is in seconds, `None` until
+/// there is a speed to go by (history or 10 s of the session).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextProgress {
+    pub percent: usize,
+    pub left: Option<f64>,
+    pub chapter: Option<ChapterProgress>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChapterProgress {
+    /// From 0.
+    pub index: usize,
+    pub title: String,
+    pub percent: usize,
+    pub left: Option<f64>,
+}
+
 /// Words kept ahead of the cursor in time mode.
 const TIME_MODE_BUFFER: usize = 50;
 /// Words of the text before a resumed session shown above it (`App::text_context`).
@@ -356,6 +376,7 @@ impl App {
             history_path: None,
             pb: None,
             pace_pb: None,
+            text_speed: None,
             pace_ghost: None,
             books_path: None,
             langs: words::available(words_dir.as_deref()),
@@ -525,6 +546,7 @@ impl App {
         self.repeat = false;
         self.repeat_ghost = None;
         self.load_pace();
+        self.load_text_speed();
     }
 
     /// The results screen offers to type the same words again: time, words and quote modes.
@@ -562,6 +584,42 @@ impl App {
         if let Some(points) = ghost {
             self.repeat_ghost = Some(RepeatGhost { points, chars, wpm });
         }
+    }
+
+    /// Reads the text's speed in the history, for the time left (`text_progress`).
+    fn load_text_speed(&mut self) {
+        self.text_speed = None;
+        if let (Mode::Text, Some(source), Some(path)) = (self.mode, &self.text, &self.history_path)
+            && let Ok((records, _)) = history::read_from(path)
+        {
+            self.text_speed = books::history_speed(&records, &source.name);
+        }
+    }
+
+    /// Where the running text session stands: the book and, when it has some, the chapter.
+    pub fn text_progress(&self, now: Instant) -> Option<TextProgress> {
+        let (Mode::Text, Some(source), Game::Typing(test)) = (self.mode, &self.text, &self.game) else {
+            return None;
+        };
+        let position = self.text_position()?.min(source.words.len());
+        let speed = books::speed(self.text_speed, (test.live_wpm(now), test.elapsed(now)));
+        let left = |end: usize| speed.map(|wpm| books::time_left(&source.words[position..end], wpm));
+        let percent = |done: usize, total: usize| done * 100 / total.max(1);
+        let chapter = self.has_chapters().then(|| {
+            let i = source.chapter_at(position);
+            let range = source.chapter_words(i);
+            ChapterProgress {
+                index: i,
+                title: source.chapters[i].title.clone(),
+                percent: percent(position - range.start, range.len()),
+                left: left(range.end),
+            }
+        });
+        Some(TextProgress {
+            percent: percent(position, source.words.len()),
+            left: left(source.words.len()),
+            chapter,
+        })
     }
 
     /// Reads the personal best the pace caret races, when `pace = "pb"`.
@@ -2040,6 +2098,34 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(records.len(), 2);
         assert!(records.iter().all(|r| r.mode == "text" && r.language == "book"));
+    }
+
+    #[test]
+    fn text_progress_per_book_and_chapter() {
+        let mut app = app(Mode::Time, 30);
+        let words = |n: usize, w: &str| vec![(0..n).map(|_| w.to_string()).collect::<Vec<_>>()];
+        app.load_text(text::Source::from_chapters(
+            "book".into(),
+            vec![
+                ("One".into(), words(10, "abcd")),
+                ("Two".into(), words(30, "abcd")),
+            ],
+        ));
+        for _ in 0..15 {
+            for c in "abcd ".chars() {
+                press(&mut app, KeyCode::Char(c));
+            }
+        }
+        let now = Instant::now();
+        let p = app.text_progress(now).unwrap();
+        assert_eq!((p.percent, p.left), (37, None), "no speed yet");
+        let ch = p.chapter.unwrap();
+        assert_eq!((ch.index, ch.title.as_str(), ch.percent), (1, "Two", 16));
+        // At 60 wpm, a 4-letter word and its space take a second.
+        app.text_speed = Some((60.0, 600.0));
+        let p = app.text_progress(now).unwrap();
+        assert_eq!(p.left, Some(25.0));
+        assert_eq!(p.chapter.unwrap().left, Some(25.0));
     }
 
     #[test]

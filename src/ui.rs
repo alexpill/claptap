@@ -78,13 +78,12 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     if !app.mode.ends_on_esc() {
         mode = format!("{mode} {}", app.mode.length_label(app.length));
     }
-    if let (Mode::Text, Some(source)) = (app.mode, &app.text) {
-        let done = app.text_position().unwrap_or(0) * 100 / source.words.len().max(1);
+    if let (Mode::Text, Some(source), Some(progress)) = (app.mode, &app.text, app.text_progress(now)) {
         mode = format!("{mode} · {}", source.name);
-        if let (true, Some(c)) = (app.has_chapters(), app.current_chapter()) {
-            mode = format!("{mode} · ch {}/{}", c + 1, source.chapters.len());
+        if let Some(c) = &progress.chapter {
+            mode = format!("{mode} · ch {}/{}", c.index + 1, source.chapters.len());
         }
-        mode = format!("{mode} · {done}%");
+        mode = format!("{mode} · {}%{}", progress.percent, time_left(progress.left));
     }
     if app.mode.has_words() {
         mode = format!("{mode} · {}", app.lang);
@@ -333,6 +332,13 @@ fn draw_help(f: &mut Frame, t: &Theme, area: Rect, vim: bool) {
     f.render_widget(ratatui::widgets::Clear, rect);
     let block = panel(t, "help").padding(ratatui::widgets::Padding::horizontal(1));
     f.render_widget(Paragraph::new(lines).block(block), rect);
+}
+
+/// ` · ~12m left`, or nothing without an estimate.
+fn time_left(secs: Option<f64>) -> String {
+    secs.map_or(String::new(), |s| {
+        format!(" · ~{} left", short_duration(s.max(60.0)))
+    })
 }
 
 /// `4m`, `1h05` from seconds.
@@ -605,13 +611,27 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
         .filter(|(lines, w)| *w <= area.width && height + (lines.len() as u16) < area.height)
         .map(|(lines, _)| lines);
     let big_height = big.as_ref().map_or(0, |b| b.len() as u16 + 1);
-    let group = centered(area, area.width, height + big_height);
-    let [digits, _, mid] = Layout::vertical([
+    // Text mode with chapters: the chapter, how far in and the time left, under the panel.
+    let chapter = app
+        .text_progress(now)
+        .and_then(|p| p.chapter)
+        .filter(|_| height + big_height < area.height);
+    let info_height = u16::from(chapter.is_some());
+    let group = centered(area, area.width, height + big_height + info_height);
+    let [digits, _, mid, info] = Layout::vertical([
         Constraint::Length(big_height.saturating_sub(1)),
         Constraint::Length(big_height.min(1)),
         Constraint::Length(height),
+        Constraint::Length(info_height),
     ])
     .areas(group);
+    if let Some(c) = chapter {
+        let line = Line::from(vec![
+            c.title.fg(t.normal).bold(),
+            format!(" · {}%{}", c.percent, time_left(c.left)).fg(t.dim),
+        ]);
+        f.render_widget(Paragraph::new(line).alignment(Alignment::Center), info);
+    }
     if let Some(lines) = big {
         f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), digits);
     }
