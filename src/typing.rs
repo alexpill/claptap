@@ -552,10 +552,10 @@ impl Test {
         self.words.iter().map(|w| w.chars().count() + 1).sum::<usize>() - 1
     }
 
-    /// Characters a ghost (see `ghost`) covers: the whole text, or in time mode what was typed
-    /// before the timer ended.
+    /// Characters a ghost (see `ghost`) covers: the whole text, or what was typed when the run
+    /// stopped before its end (time mode, a failed minimum).
     pub fn ghost_span(&self) -> usize {
-        if matches!(self.limit, Limit::Time(_)) {
+        if matches!(self.limit, Limit::Time(_)) || self.failure.is_some() {
             self.caret().min(self.text_len())
         } else {
             self.text_len()
@@ -781,6 +781,12 @@ mod tests {
             Some((1, 1)),
             "after the ghost's end the caret stops"
         );
+        // A run that failed a minimum stopped early too: its ghost covers what was typed.
+        let mut t = test(&["abcd", "efgh", "ijkl"], Limit::Words(3));
+        t.min_wpm = 1000;
+        type_str(&mut t, "abc", start, 100);
+        assert!(t.tick(at(3000)));
+        assert_eq!(t.ghost_span(), 3);
     }
 
     #[test]
