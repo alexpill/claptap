@@ -237,6 +237,10 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 - [x] `text` always in the option bar: without a loaded text it opens the "open book…" list
 - [x] Text and zen sessions stop their clock after 5 s without a key (`paused` in the top bar);
       the break counts as 5 s (`Test::idle_pause`)
+- [x] Progress while typing a text: book % and time left in the top bar, chapter title, % and
+      time left under the words panel (`App::text_progress`)
+  - Speed for the estimate: the book's sessions in the history and the running one (from 10 s),
+    weighted by time (`books::speed`).
 - [x] Resumed text: the end of the previous session (up to 2 lines) shown above it, read-only
       (`App::text_context`)
 - [x] Resume: position saved per book (`books.json` in the data dir, keyed by file hash), `claptap --text`

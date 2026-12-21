@@ -81,6 +81,35 @@ pub fn chapter_stats(records: &[Record], name: &str, chapters: usize) -> Vec<Cha
     out
 }
 
+/// This book's typing speed over its sessions in the history: (wpm weighted by time, seconds).
+pub fn history_speed(records: &[Record], name: &str) -> Option<(f64, f64)> {
+    let (wpm_secs, secs) = records
+        .iter()
+        .filter(|r| r.mode == "text" && r.language == name && r.duration > 0.0)
+        .fold((0.0, 0.0), |(w, s), r| (w + r.wpm * r.duration, s + r.duration));
+    (secs > 0.0).then(|| (wpm_secs / secs, secs))
+}
+
+/// Sessions shorter than this don't tell a speed yet.
+const MIN_SESSION_SECS: f64 = 10.0;
+
+/// The speed to estimate the time left with: the history and the running session (wpm,
+/// seconds) weighted by time; the session alone once long enough, if there is no history.
+pub fn speed(history: Option<(f64, f64)>, session: (f64, f64)) -> Option<f64> {
+    let session = (session.1 >= MIN_SESSION_SECS && session.0 > 0.0).then_some(session);
+    let total = [history, session]
+        .into_iter()
+        .flatten()
+        .fold((0.0, 0.0), |(w, s), (wpm, secs)| (w + wpm * secs, s + secs));
+    (total.1 > 0.0 && total.0 > 0.0).then(|| total.0 / total.1)
+}
+
+/// Seconds to type `words` at `wpm` (5 characters a word, spaces included).
+pub fn time_left(words: &[String], wpm: f64) -> f64 {
+    let chars: usize = words.iter().map(|w| w.chars().count() + 1).sum();
+    chars as f64 / 5.0 / wpm * 60.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Status {
     Done,
@@ -104,6 +133,24 @@ pub fn status(range: std::ops::Range<usize>, position: usize) -> Status {
 mod tests {
     use super::*;
     use crate::typing::Confidence;
+
+    #[test]
+    fn speed_and_time_left() {
+        let records = [
+            record("book", Some(0), 40.0, 100.0),
+            record("book", Some(1), 60.0, 300.0),
+        ];
+        assert_eq!(history_speed(&records, "book"), Some((55.0, 400.0)));
+        assert_eq!(history_speed(&records, "other"), None);
+        // A short session doesn't count yet; a long one weighs by its time.
+        assert_eq!(speed(None, (80.0, 5.0)), None);
+        assert_eq!(speed(Some((55.0, 400.0)), (80.0, 5.0)), Some(55.0));
+        assert_eq!(speed(Some((50.0, 100.0)), (80.0, 100.0)), Some(65.0));
+        assert_eq!(speed(None, (80.0, 20.0)), Some(80.0));
+        // 4 words of 4 letters and their spaces: 20 characters, 4 words at 60 wpm.
+        let words: Vec<String> = ["abcd"; 4].map(String::from).to_vec();
+        assert_eq!(time_left(&words, 60.0), 4.0);
+    }
 
     fn record(language: &str, chapter: Option<usize>, wpm: f64, duration: f64) -> Record {
         Record {
