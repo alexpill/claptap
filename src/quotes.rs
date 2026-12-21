@@ -21,13 +21,57 @@ const BUILT_IN: &[(&str, &str)] = &[
 const SHORT: usize = 100;
 const MEDIUM: usize = 250;
 
+/// The author, work and optional year parsed from a quote's `-- Author, Work (year)` line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Credit {
+    /// The part before the first comma, when the source has one.
+    pub author: Option<String>,
+    pub work: String,
+    /// A four-digit year in parentheses at the end, if the source has one.
+    pub year: Option<String>,
+}
+
+impl Credit {
+    /// The work with its year, when the source gave one.
+    pub fn work_with_year(&self) -> String {
+        match &self.year {
+            Some(year) => format!("{} ({year})", self.work),
+            None => self.work.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Quote {
     pub words: Vec<String>,
     /// Author and title, as shown on the results screen.
     pub source: String,
+    /// `source` split into author, work and year.
+    pub credit: Credit,
     /// Hash of the words, the quote's id in history (stays when the file is reordered).
     pub key: String,
+}
+
+/// Splits `Author, Work (year)` into its parts; a source without a comma has no author.
+pub fn parse_credit(source: &str) -> Credit {
+    let source = source.trim();
+    let (rest, year) = match source.strip_suffix(')').and_then(|s| s.rsplit_once('(')) {
+        Some((head, inside)) if inside.chars().count() == 4 && inside.chars().all(|c| c.is_ascii_digit()) => {
+            (head.trim_end(), Some(inside.to_string()))
+        }
+        _ => (source, None),
+    };
+    let (author, work) = match rest.split_once(',') {
+        Some((author, work)) => {
+            let author = author.trim();
+            (
+                Some(author.to_string()).filter(|s| !s.is_empty()),
+                work.trim().to_string(),
+            )
+        }
+        None => (None, rest.trim().to_string()),
+    };
+    Credit { author, work, year }
 }
 
 impl Quote {
@@ -128,6 +172,7 @@ pub fn parse(file: &str) -> Vec<Quote> {
             (!words.is_empty()).then(|| Quote {
                 key: text::key(&words),
                 words,
+                credit: parse_credit(&source),
                 source,
             })
         })
@@ -199,10 +244,41 @@ mod tests {
         assert_eq!(q.len(), 2, "comment and entry without a source are skipped");
         assert_eq!(q[0].words.join(" "), "To be, or not to be, that is the question:");
         assert_eq!(q[0].source, "Shakespeare, Hamlet");
+        assert_eq!(q[0].credit.author.as_deref(), Some("Shakespeare"));
+        assert_eq!(q[0].credit.work, "Hamlet");
+        assert_eq!(q[0].credit.year, None);
         assert_eq!(q[1].words.join(" "), "\"Tous pour un, un pour tous.\"");
         assert_eq!(q[1].source, "Dumas, Les Trois Mousquetaires");
+        assert_eq!(q[1].credit.author.as_deref(), Some("Dumas"));
+        assert_eq!(q[1].credit.work, "Les Trois Mousquetaires");
         assert_ne!(q[0].key, q[1].key);
         assert_eq!(parse(&FILE.replace('\n', "\r\n")), q, "CRLF (Windows checkout)");
+    }
+
+    #[test]
+    fn parses_credit_author_work_and_year() {
+        let c = parse_credit("Jane Austen, Pride and Prejudice (1813)");
+        assert_eq!(c.author.as_deref(), Some("Jane Austen"));
+        assert_eq!(c.work, "Pride and Prejudice");
+        assert_eq!(c.year.as_deref(), Some("1813"));
+        assert_eq!(c.work_with_year(), "Pride and Prejudice (1813)");
+        let c = parse_credit("Dante Alighieri, Divina Commedia, Inferno I (1321)");
+        assert_eq!(c.author.as_deref(), Some("Dante Alighieri"));
+        assert_eq!(c.work, "Divina Commedia, Inferno I");
+        assert_eq!(c.year.as_deref(), Some("1321"));
+        let c = parse_credit("Fernando Pessoa (Álvaro de Campos), Opiário (1915)");
+        assert_eq!(c.author.as_deref(), Some("Fernando Pessoa (Álvaro de Campos)"));
+        assert_eq!(c.work, "Opiário");
+        assert_eq!(c.year.as_deref(), Some("1915"));
+        let c = parse_credit("The Declaration of Independence (1776)");
+        assert_eq!(c.author, None);
+        assert_eq!(c.work, "The Declaration of Independence");
+        assert_eq!(c.year.as_deref(), Some("1776"));
+        let c = parse_credit("Shakespeare, Hamlet");
+        assert_eq!(c.author.as_deref(), Some("Shakespeare"));
+        assert_eq!(c.work, "Hamlet");
+        assert_eq!(c.year, None);
+        assert_eq!(c.work_with_year(), "Hamlet");
     }
 
     #[test]
@@ -230,6 +306,11 @@ mod tests {
         let quote = |n: usize| Quote {
             words: vec!["x".repeat(n)],
             source: String::new(),
+            credit: Credit {
+                author: None,
+                work: String::new(),
+                year: None,
+            },
             key: String::new(),
         };
         assert!(Length::Short.fits(&quote(100)));
