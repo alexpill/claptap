@@ -151,6 +151,16 @@ pub fn pb_info(pb: Pb, unit: &str, value: f64) -> PbInfo {
     }
 }
 
+/// The run's duration: one decimal under 10 s (`2.4s`), whole seconds above (`30s`).
+pub fn duration(seconds: f64) -> String {
+    let tenths = (seconds * 10.0).round() / 10.0;
+    if tenths < 10.0 {
+        format!("{tenths:.1}s")
+    } else {
+        format!("{seconds:.0}s")
+    }
+}
+
 /// Width of the results screen's left column: about half, clamped so the graph keeps room.
 pub fn left_width(width: u16) -> u16 {
     ((u32::from(width) * 9 / 20).clamp(32, 44) as u16).min(width.saturating_sub(24))
@@ -163,10 +173,12 @@ pub struct Fit {
     pub big_widths: Option<(u16, u16)>,
     /// A personal best or failure line goes under the compact summary.
     pub has_status: bool,
-    /// Lines of a quote's credit (0 when these results aren't a quote).
+    /// Lines of the quote's credit (0 when these results aren't a quote).
     pub quote_credit_lines: u16,
     /// Wrapped lines of the quote's text (0 when it can't be shown yet).
     pub quote_text_lines: u16,
+    /// Wrapped lines of the test's settings.
+    pub test_lines: u16,
     /// Wrapped lines of the most-missed words; 0 hides that panel.
     pub missed_lines: u16,
 }
@@ -231,19 +243,20 @@ pub fn plan(width: u16, height: u16, fit: Fit) -> Plan {
     let mut missed_height = 0;
     if main_height >= 4 {
         chars_height = 4;
-        let rest = main_height - chars_height;
-        if rest >= 3 {
+        let mut rows = main_height - chars_height;
+        if rows >= 3 {
+            // Each panel is only as tall as its content so the graph keeps the height;
+            // leftover rows under the panels stay empty.
+            test_height = (fit.test_lines.max(1) + 2).min(rows);
+            rows -= test_height;
             let wanted = if fit.missed_lines > 0 {
                 (fit.missed_lines + 2).min(4)
             } else {
                 0
             };
-            if wanted > 0 && rest >= 3 + wanted {
-                missed_height = wanted;
-            } else if wanted > 0 && rest >= 6 {
-                missed_height = 3;
+            if wanted > 0 && rows >= 3 {
+                missed_height = wanted.min(rows);
             }
-            test_height = rest - missed_height;
         }
     }
 
@@ -394,12 +407,23 @@ mod tests {
     }
 
     #[test]
+    fn duration_shows_tenths_under_ten_seconds() {
+        assert_eq!(duration(0.0), "0.0s");
+        assert_eq!(duration(2.44), "2.4s");
+        assert_eq!(duration(9.9), "9.9s");
+        assert_eq!(duration(9.96), "10s", "rounds up to whole seconds");
+        assert_eq!(duration(10.0), "10s");
+        assert_eq!(duration(30.0), "30s");
+    }
+
+    #[test]
     fn layout_degrades_by_priority() {
         let fit = Fit {
             big_widths: Some((14, 14)),
             has_status: true,
             quote_credit_lines: 0,
             quote_text_lines: 0,
+            test_lines: 1,
             missed_lines: 1,
         };
         let wide = plan(80, 19, fit);
@@ -409,7 +433,19 @@ mod tests {
         assert_eq!(wide.left_width, 36);
         assert_eq!(
             (wide.chars_height, wide.test_height, wide.missed_height),
-            (4, 5, 3)
+            (4, 3, 3),
+            "panels are only as tall as their content"
+        );
+
+        let many_test_lines = plan(80, 19, Fit { test_lines: 4, ..fit });
+        assert_eq!(
+            (
+                many_test_lines.chars_height,
+                many_test_lines.test_height,
+                many_test_lines.missed_height
+            ),
+            (4, 6, 0),
+            "a longer test panel leaves no room for most missed"
         );
 
         let small = plan(80, 11, fit);
@@ -423,15 +459,15 @@ mod tests {
         );
 
         let quote = Fit {
-            quote_credit_lines: 2,
+            quote_credit_lines: 1,
             quote_text_lines: 1,
             missed_lines: 0,
             ..fit
         };
         let quoted = plan(80, 19, quote);
-        assert_eq!(quoted.quote_height, 5, "a short quote's text fits");
+        assert_eq!(quoted.quote_height, 4, "a short quote's text fits");
         assert!(quoted.show_quote_text);
-        assert_eq!(quoted.main_height, 7);
+        assert_eq!(quoted.main_height, 8);
         let long = plan(
             80,
             19,
@@ -440,9 +476,9 @@ mod tests {
                 ..quote
             },
         );
-        assert_eq!(long.quote_height, 4, "credits fit, long text is dropped");
+        assert_eq!(long.quote_height, 3, "credits fit, long text is dropped");
         assert!(!long.show_quote_text);
-        assert_eq!(long.main_height, 8);
+        assert_eq!(long.main_height, 9);
         let tall = plan(
             80,
             24,
@@ -451,9 +487,9 @@ mod tests {
                 ..quote
             },
         );
-        assert_eq!(tall.quote_height, 7);
+        assert_eq!(tall.quote_height, 6);
         assert!(tall.show_quote_text);
-        assert_eq!(tall.main_height, 10);
+        assert_eq!(tall.main_height, 11);
         let tiny = plan(80, 11, quote);
         assert_eq!(tiny.quote_height, 0, "quote panel dropped on tiny terminals");
         assert_eq!(tiny.main_height, 7);
