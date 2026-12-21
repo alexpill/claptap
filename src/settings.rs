@@ -11,7 +11,7 @@ use crate::config::{self, Config};
 use crate::display::Caret;
 use crate::keyboard::{Guide, LAYOUTS};
 use crate::theme::{self, Colors};
-use crate::typing::{Errors, Pace};
+use crate::typing::{Confidence, Errors, Pace};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Field {
@@ -25,6 +25,10 @@ pub enum Field {
     Pace,
     Errors,
     Lazy,
+    Confidence,
+    Blind,
+    MinWpm,
+    MinAcc,
     Layout,
     Guide,
     VimMode,
@@ -55,6 +59,10 @@ pub const GROUPS: &[(&str, &[Field])] = &[
             Field::Pace,
             Field::Errors,
             Field::Lazy,
+            Field::Confidence,
+            Field::Blind,
+            Field::MinWpm,
+            Field::MinAcc,
         ],
     ),
     ("keyboard", &[Field::Layout, Field::Guide, Field::VimMode]),
@@ -83,6 +91,8 @@ const LINE_WIDTHS: &[u64] = &[40, 60, 80, 100, 120];
 const LINES: &[u64] = &[1, 2, 3, 4, 5];
 const PACES: &[u64] = &[40, 60, 80, 100, 120];
 const LINE_SPACINGS: &[u64] = &[0, 1, 2];
+const MIN_WPMS: &[u64] = &[0, 20, 30, 40, 50, 60, 80, 100];
+const MIN_ACCS: &[u64] = &[0, 80, 90, 95, 100];
 
 impl Field {
     /// The key in `config.toml`.
@@ -98,6 +108,10 @@ impl Field {
             Field::Pace => "pace",
             Field::Errors => "errors",
             Field::Lazy => "lazy",
+            Field::Confidence => "confidence",
+            Field::Blind => "blind",
+            Field::MinWpm => "min_wpm",
+            Field::MinAcc => "min_acc",
             Field::Layout => "layout",
             Field::Guide => "guide",
             Field::VimMode => "vim_mode",
@@ -130,6 +144,14 @@ impl Field {
             Field::Pace => "A second caret to race: your personal best (pb) or a fixed wpm",
             Field::Errors => "A wrong key: allow types it, block waits for the right letter",
             Field::Lazy => "Accented letters accept their base letter (e for é, c for ç)",
+            Field::Confidence => {
+                "Backspace: off can go back to a wrong word, on stays in it, max disables it"
+            }
+            Field::Blind => "Errors hidden while typing, shown on the results screen",
+            Field::MinWpm => "Fail the test under this wpm (off: no minimum), checked each second from 3 s",
+            Field::MinAcc => {
+                "Fail the test under this accuracy % (off: no minimum), checked each second from 3 s"
+            }
             Field::Layout => "Layout of the on-screen keyboard",
             Field::Guide => "Guide under the words at startup (H cycles it while typing)",
             Field::VimMode => "hjkl work as arrows (stratagem codes, option bar, this screen)",
@@ -158,6 +180,11 @@ fn on_off(b: bool) -> String {
     if b { "on" } else { "off" }.into()
 }
 
+/// Minimum wpm / accuracy as shown: `off` for 0, else the number.
+fn threshold(n: u64) -> String {
+    if n == 0 { "off".into() } else { n.to_string() }
+}
+
 /// The value as shown on the screen.
 pub fn value(c: &Config, f: Field) -> String {
     match f {
@@ -171,6 +198,10 @@ pub fn value(c: &Config, f: Field) -> String {
         Field::Pace => c.pace.name(),
         Field::Errors => c.errors.name().into(),
         Field::Lazy => on_off(c.lazy),
+        Field::Confidence => c.confidence.name().into(),
+        Field::Blind => on_off(c.blind),
+        Field::MinWpm => threshold(c.min_wpm),
+        Field::MinAcc => threshold(c.min_acc),
         Field::Layout => c.layout.clone(),
         Field::Guide => c.guide.name().into(),
         Field::VimMode => on_off(c.vim_mode),
@@ -214,6 +245,14 @@ pub fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         }
         v.iter().map(u64::to_string).collect()
     };
+    let thresholds = |list: &[u64], current: u64| {
+        let mut v = list.to_vec();
+        if !v.contains(&current) {
+            v.push(current);
+            v.sort();
+        }
+        v.iter().map(|&n| threshold(n)).collect()
+    };
     match f {
         Field::Mode => Mode::ALL.iter().map(|m| m.name().into()).collect(),
         Field::Time => numbers(TIMES, c.time),
@@ -235,10 +274,14 @@ pub fn choices(c: &Config, f: Field, langs: &[String]) -> Vec<String> {
         Field::Caret => Caret::ALL.iter().map(|c| c.name().into()).collect(),
         Field::Guide => Guide::ALL.iter().map(|g| g.name().into()).collect(),
         Field::Errors => Errors::ALL.iter().map(|e| e.name().into()).collect(),
+        Field::Confidence => Confidence::ALL.iter().map(|c| c.name().into()).collect(),
+        Field::MinWpm => thresholds(MIN_WPMS, c.min_wpm),
+        Field::MinAcc => thresholds(MIN_ACCS, c.min_acc),
         Field::Punctuation
         | Field::Numbers
         | Field::TextResume
         | Field::Lazy
+        | Field::Blind
         | Field::VimMode
         | Field::LiveStats
         | Field::BigDigits => {
@@ -295,6 +338,10 @@ pub fn set(c: &mut Config, f: Field, v: &str) -> bool {
         Field::Pace => Pace::parse(v).map(|x| c.pace = x),
         Field::Errors => pick(&Errors::ALL, Errors::name, v).map(|x| c.errors = x),
         Field::Lazy => on.map(|x| c.lazy = x),
+        Field::Confidence => pick(&Confidence::ALL, Confidence::name, v).map(|x| c.confidence = x),
+        Field::Blind => on.map(|x| c.blind = x),
+        Field::MinWpm => parse_min(v).map(|x| c.min_wpm = x),
+        Field::MinAcc => parse_min(v).map(|x| c.min_acc = x),
         Field::Layout => Some(v).map(|x| c.layout = x.to_string()),
         Field::Guide => pick(&Guide::ALL, Guide::name, v).map(|x| c.guide = x),
         Field::VimMode => on.map(|x| c.vim_mode = x),
@@ -309,6 +356,11 @@ pub fn set(c: &mut Config, f: Field, v: &str) -> bool {
         Field::BigDigits => on.map(|x| c.big_digits = x),
     };
     done.is_some()
+}
+
+/// `off` or a minimum wpm / accuracy (0).
+fn parse_min(v: &str) -> Option<u64> {
+    if v == "off" { Some(0) } else { v.parse().ok() }
 }
 
 /// The folder a text field holds, as set in the config (`None`: the default).
@@ -352,6 +404,9 @@ fn toml_value(c: &Config, f: Field) -> Option<Value> {
         },
         Field::VimMode => c.vim_mode.into(),
         Field::Lazy => c.lazy.into(),
+        Field::Blind => c.blind.into(),
+        Field::MinWpm => (c.min_wpm as i64).into(),
+        Field::MinAcc => (c.min_acc as i64).into(),
         Field::LineWidth => (c.line_width as i64).into(),
         Field::Lines => (c.lines as i64).into(),
         Field::LineSpacing => (c.line_spacing as i64).into(),
@@ -514,6 +569,36 @@ mod tests {
     }
 
     #[test]
+    fn difficulty_fields_cycle() {
+        let mut c = Config::default();
+        assert_eq!(value(&c, Field::Confidence), "off");
+        assert_eq!(value(&c, Field::MinWpm), "off");
+        cycle(&mut c, Field::Confidence, 1, &[]);
+        assert_eq!(c.confidence, Confidence::On);
+        cycle(&mut c, Field::Confidence, 1, &[]);
+        assert_eq!(c.confidence, Confidence::Max);
+        cycle(&mut c, Field::Confidence, 1, &[]);
+        assert_eq!(c.confidence, Confidence::Off);
+        cycle(&mut c, Field::Blind, 1, &[]);
+        assert!(c.blind);
+        cycle(&mut c, Field::MinWpm, 1, &[]);
+        assert_eq!(c.min_wpm, 20);
+        assert_eq!(value(&c, Field::MinWpm), "20");
+        cycle(&mut c, Field::MinWpm, -1, &[]);
+        assert_eq!(c.min_wpm, 0);
+        cycle(&mut c, Field::MinAcc, 1, &[]);
+        assert_eq!(c.min_acc, 80);
+        assert_eq!(line(&c, Field::MinAcc), "min_acc = 80");
+        assert_eq!(line(&c, Field::Blind), "blind = true");
+        // An accuracy from the config file that isn't a preset stays reachable.
+        c.min_acc = 93;
+        cycle(&mut c, Field::MinAcc, 1, &[]);
+        assert_eq!(c.min_acc, 95);
+        cycle(&mut c, Field::MinAcc, -1, &[]);
+        assert_eq!(c.min_acc, 90);
+    }
+
+    #[test]
     fn user_themes_are_choices() {
         let mut c = Config::parse("[themes.mine]\nbase = \"nord\"").unwrap();
         c.theme = "dracula".into();
@@ -538,6 +623,10 @@ mod tests {
         c.caret = Caret::Underline;
         c.big_digits = true;
         c.lazy = true;
+        c.confidence = Confidence::Max;
+        c.blind = true;
+        c.min_wpm = 45;
+        c.min_acc = 95;
         c.pace = Pace::Wpm(95);
         set_text(&mut c, Field::WordsDir, " ~/my lists ");
         set_text(&mut c, Field::BooksDir, "~/Books");

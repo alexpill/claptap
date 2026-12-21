@@ -7,7 +7,7 @@ use crate::app::Mode;
 use crate::display::Caret;
 use crate::keyboard::{Guide, LAYOUTS, Layout};
 use crate::theme::{Colors, Theme, ThemeSpec};
-use crate::typing::{Errors, Pace};
+use crate::typing::{Confidence, Errors, Pace};
 
 /// `<config>/config.toml`. Every key is optional; command-line flags override them.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -31,6 +31,14 @@ pub struct Config {
     pub errors: Errors,
     /// Accented letters accept their base letter (`e` for `é`).
     pub lazy: bool,
+    /// Backspace rules: off, on (current word only) or max (no backspace).
+    pub confidence: Confidence,
+    /// Errors hidden while typing, only shown on the results screen.
+    pub blind: bool,
+    /// Fail the test under this wpm; 0 = off.
+    pub min_wpm: u64,
+    /// Fail the test under this accuracy %; 0 = off.
+    pub min_acc: u64,
     pub layout: String,
     /// On-screen guide under the words: off, keyboard, hands or both.
     pub guide: Guide,
@@ -74,6 +82,10 @@ impl Default for Config {
             pace: Pace::Off,
             errors: Errors::Allow,
             lazy: false,
+            confidence: Confidence::Off,
+            blind: false,
+            min_wpm: 0,
+            min_acc: 0,
             layout: "qwerty".into(),
             guide: Guide::Off,
             vim_mode: true,
@@ -124,6 +136,14 @@ errors = "allow"
 # Lazy mode: an accented letter accepts its base letter (e for é, c for ç), for French and
 # others on a keyboard without them. Personal bests keep lazy runs apart.
 lazy = false
+# Confidence: backspace can't go into a previous word ("on") or is disabled ("max")
+confidence = "off"
+# Blind mode: errors aren't shown while typing, only on the results screen
+blind = false
+# Fail the test under this wpm (0 = off), checked each second from 3 s and at the end
+min_wpm = 0
+# Fail the test under this accuracy % (0 = off), checked each second from 3 s and at the end
+min_acc = 0
 # Layout of the on-screen keyboard: qwerty, azerty, qwertz, colemak, dvorak, qwerty-uk
 layout = "qwerty"
 # Guide under the words at startup: "off", "keyboard", "hands" or "both" (H cycles them)
@@ -208,6 +228,12 @@ impl Config {
                     range.end()
                 ));
             }
+        }
+        if self.min_acc > 100 {
+            return Err(format!(
+                "min_acc must be between 0 and 100 (got {})",
+                self.min_acc
+            ));
         }
         Theme::resolve(&self.theme, &self.themes)?;
         Ok(())
@@ -318,6 +344,19 @@ mod tests {
             let e = Config::parse(bad).unwrap_err();
             assert!(e.contains("pace must be"), "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn difficulty_options() {
+        let c = Config::parse("confidence = \"max\"\nblind = true\nmin_wpm = 40\nmin_acc = 95").unwrap();
+        assert_eq!(
+            (c.confidence, c.blind, c.min_wpm, c.min_acc),
+            (Confidence::Max, true, 40, 95)
+        );
+        assert!(Config::parse("confidence = \"high\"").is_err());
+        let bad = Config::parse("min_acc = 120").unwrap_err();
+        assert_eq!(bad, "min_acc must be between 0 and 100 (got 120)");
+        assert!(Config::parse("min_acc = -5").is_err());
     }
 
     #[test]

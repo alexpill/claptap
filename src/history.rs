@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::typing::Confidence;
+
 /// One finished test, stored as a line of `<data>/history.jsonl`.
 ///
 /// Stratagem rounds (`mode = "stratagem"`) reuse the fields: `wpm` = stratagems per minute,
@@ -46,6 +48,21 @@ pub struct Record {
     /// Run with `lazy = true`: accented letters accepted their base letter. Left out when off.
     #[serde(default, skip_serializing_if = "is_false")]
     pub lazy: bool,
+    /// Run with `confidence = "on" | "max"`. Left out when off.
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub confidence: Confidence,
+    /// Run with `blind = true`: errors hidden while typing. Left out when off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blind: bool,
+    /// Run with a minimum wpm to pass (`min_wpm`), 0 = off. Left out when off.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_wpm: u64,
+    /// Run with a minimum accuracy to pass (`min_acc`), 0 = off. Left out when off.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_acc: u64,
+    /// Failed a `min_wpm` or `min_acc` minimum: never a personal best. Left out when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub failed: bool,
     /// Time / words run typed again from the results screen (`r`): same words, so no personal best.
     #[serde(default, skip_serializing_if = "is_false")]
     pub repeat: bool,
@@ -56,6 +73,14 @@ pub struct Record {
 
 fn is_false(b: &bool) -> bool {
     !b
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+fn is_off(c: &Confidence) -> bool {
+    *c == Confidence::Off
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -119,6 +144,18 @@ mod tests {
         let text = format!("{GOOD}\nnot json\n\n{{\"timestamp\":2}}\n{GOOD}\n{{\"timestamp\":3,\"mo");
         let (records, skipped) = parse(&text);
         assert_eq!((records.len(), skipped), (2, 3));
+    }
+
+    #[test]
+    fn difficulty_fields_are_optional_in_history() {
+        let old = parse(GOOD).0.remove(0);
+        assert_eq!(old.confidence, Confidence::Off);
+        assert!(!old.blind && old.min_wpm == 0 && old.min_acc == 0 && !old.failed);
+        let line = serde_json::to_string(&old).unwrap();
+        assert!(!line.contains("confidence") && !line.contains("failed"), "{line}");
+        let new = parse(r#"{"timestamp":1,"mode":"time","mode_value":30,"language":"english","wpm":80.0,"raw":85.0,"accuracy":97.0,"consistency":70.0,"correct_chars":200,"incorrect_chars":5,"duration":30.0,"confidence":"max","blind":true,"min_wpm":40,"min_acc":95,"failed":true}"#).0.remove(0);
+        assert_eq!(new.confidence, Confidence::Max);
+        assert!(new.blind && new.min_wpm == 40 && new.min_acc == 95 && new.failed);
     }
 
     #[test]

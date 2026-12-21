@@ -18,7 +18,7 @@ use crate::stats;
 use crate::stratagem::{Dir, Drill, DrillStats};
 use crate::text;
 use crate::theme::Theme;
-use crate::typing::{Errors, Limit, Pace, Racer, Stats, Test};
+use crate::typing::{Confidence, Errors, Limit, Pace, Racer, Stats, Test};
 use crate::words::{self, Extras};
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -485,6 +485,18 @@ impl App {
         if let Game::Typing(test) = &mut self.game {
             test.block_errors = self.config.errors == Errors::Block;
             test.lazy = self.config.lazy;
+            test.confidence = self.config.confidence;
+            test.blind = self.config.blind;
+            test.min_wpm = if self.mode == Mode::Zen {
+                0
+            } else {
+                self.config.min_wpm
+            };
+            test.min_acc = if self.mode == Mode::Zen {
+                0
+            } else {
+                self.config.min_acc
+            };
         }
         self.screen = Screen::Playing;
         self.error = None;
@@ -591,6 +603,23 @@ impl App {
             block_errors: self.config.errors == Errors::Block
                 && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
             lazy: self.config.lazy && !matches!(self.mode, Mode::Zen | Mode::Stratagem),
+            confidence: if self.mode == Mode::Stratagem {
+                Confidence::Off
+            } else {
+                self.config.confidence
+            },
+            blind: self.config.blind && self.mode != Mode::Stratagem,
+            min_wpm: if matches!(self.mode, Mode::Zen | Mode::Stratagem) {
+                0
+            } else {
+                self.config.min_wpm
+            },
+            min_acc: if matches!(self.mode, Mode::Zen | Mode::Stratagem) {
+                0
+            } else {
+                self.config.min_acc
+            },
+            failed: false,
             repeat: self.repeat,
         };
         match (self.mode, &self.text) {
@@ -1376,8 +1405,13 @@ impl App {
             Field::Layout => self.layout = Layout::by_name(&c.layout).unwrap_or(0),
             Field::Guide => self.guide = c.guide,
             Field::Pace => self.load_pace(),
-            // Records and personal bests are kept apart by this setting: a new test.
-            Field::Errors | Field::Lazy => self.restart(),
+            // Records and personal bests are kept apart by these settings: a new test.
+            Field::Errors
+            | Field::Lazy
+            | Field::Confidence
+            | Field::Blind
+            | Field::MinWpm
+            | Field::MinAcc => self.restart(),
             // Read from the config at each draw.
             // Read when a text is loaded.
             Field::TextResume
@@ -1528,6 +1562,7 @@ impl App {
         self.screen = match &self.game {
             Game::Typing(test) => {
                 let s = test.stats(now);
+                record.failed = s.failure.is_some();
                 record.wpm = s.wpm;
                 record.raw = s.raw;
                 record.accuracy = s.accuracy;
@@ -2466,6 +2501,69 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(records[0].lazy);
         assert_eq!(records[0].accuracy, 100.0);
+    }
+
+    #[test]
+    fn difficulty_options_reach_the_test_and_the_record() {
+        let dir = std::env::temp_dir().join(format!("claptap-difficulty-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Words, 1);
+        app.history_path = Some(path.clone());
+        settings::set(&mut app.config, Field::Confidence, "max");
+        app.apply_setting(Field::Confidence);
+        settings::set(&mut app.config, Field::Blind, "on");
+        app.apply_setting(Field::Blind);
+        settings::set(&mut app.config, Field::MinWpm, "10");
+        app.apply_setting(Field::MinWpm);
+        settings::set(&mut app.config, Field::MinAcc, "50");
+        app.apply_setting(Field::MinAcc);
+        let Game::Typing(test) = &app.game else { panic!() };
+        assert_eq!(test.confidence, Confidence::Max);
+        assert!(test.blind && test.min_wpm == 10 && test.min_acc == 50);
+        let word = test.words[0].clone();
+        for c in word.chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(matches!(app.screen, Screen::Results(_)));
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let r = &records[0];
+        assert_eq!(r.confidence, Confidence::Max);
+        assert!(r.blind && r.min_wpm == 10 && r.min_acc == 50 && !r.failed);
+    }
+
+    #[test]
+    fn failed_run_is_saved_without_a_personal_best() {
+        let dir = std::env::temp_dir().join(format!("claptap-failed-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let mut app = app(Mode::Words, 1);
+        app.history_path = Some(path.clone());
+        settings::set(&mut app.config, Field::MinAcc, "100");
+        app.apply_setting(Field::MinAcc);
+        let Game::Typing(test) = &app.game else { panic!() };
+        let word = test.words[0].clone();
+        let wrong = if word.starts_with('#') { '%' } else { '#' };
+        press(&mut app, KeyCode::Char(wrong));
+        press(&mut app, KeyCode::Backspace);
+        for c in word.chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let Screen::Results(stats) = &app.screen else {
+            panic!("failed run shows its results")
+        };
+        assert!(
+            matches!(
+                stats.failure,
+                Some(crate::typing::Failure::Accuracy { min: 100, .. })
+            ),
+            "{:?}",
+            stats.failure
+        );
+        assert_eq!(app.pb, None, "a failed run sets no personal best");
+        let (records, _) = history::read_from(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(records[0].failed);
+        assert_eq!(records[0].min_acc, 100);
     }
 
     #[test]
