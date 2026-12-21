@@ -144,7 +144,7 @@ The short list, in suggested order. Each item lives in its phase below with the 
     (`Test::tick`, `Test::finish_at`): a failed test ends early with `Failure` and its message on
     the results screen. Records carry optional `confidence`, `blind`, `min_wpm`, `min_acc` and
     `failed` fields; personal bests keep the options apart and exclude failed runs. Zen has no
-    target, so minimums don't apply to it.
+    target and text sessions have any length, so minimums don't apply to them.
 - [x] Lazy mode: accented letters accept their base letter (`e` for `é`), useful for French on a qwerty board
   - `lazy = true` in config, settings screen and palette. `Test::lazy`: the base letter types the
     accented one, so the view and stats see a match; the next-key hint shows the base letter.

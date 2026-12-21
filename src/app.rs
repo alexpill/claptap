@@ -487,12 +487,12 @@ impl App {
             test.lazy = self.config.lazy;
             test.confidence = self.config.confidence;
             test.blind = self.config.blind;
-            test.min_wpm = if self.mode == Mode::Zen {
+            test.min_wpm = if matches!(self.mode, Mode::Zen | Mode::Text) {
                 0
             } else {
                 self.config.min_wpm
             };
-            test.min_acc = if self.mode == Mode::Zen {
+            test.min_acc = if matches!(self.mode, Mode::Zen | Mode::Text) {
                 0
             } else {
                 self.config.min_acc
@@ -609,12 +609,12 @@ impl App {
                 self.config.confidence
             },
             blind: self.config.blind && self.mode != Mode::Stratagem,
-            min_wpm: if matches!(self.mode, Mode::Zen | Mode::Stratagem) {
+            min_wpm: if matches!(self.mode, Mode::Zen | Mode::Text | Mode::Stratagem) {
                 0
             } else {
                 self.config.min_wpm
             },
-            min_acc: if matches!(self.mode, Mode::Zen | Mode::Stratagem) {
+            min_acc: if matches!(self.mode, Mode::Zen | Mode::Text | Mode::Stratagem) {
                 0
             } else {
                 self.config.min_acc

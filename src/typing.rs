@@ -255,9 +255,9 @@ impl Test {
     }
 
     /// The failure under `min_wpm` or `min_acc`, using the run's stats at `now`. Zen has no
-    /// target nor end, so minimums don't apply to it.
+    /// target nor end and text sessions have any length, so minimums don't apply to them.
     fn check_min(&self, now: Instant) -> Option<Failure> {
-        if self.is_zen() {
+        if matches!(self.limit, Limit::Zen | Limit::Text) {
             return None;
         }
         if self.min_wpm > 0 {
@@ -418,10 +418,19 @@ impl Test {
             return None;
         }
         let i = self.typed.len() - 1;
+        // Blind mode: hint the target letter at the typed position, without giving a mistake away.
+        if self.blind {
+            let pos = self.typed[i].chars().count();
+            return match self.words[i].chars().nth(pos) {
+                Some(c) if self.lazy => Some(Next::Char(base_letter(c))),
+                Some(c) => Some(Next::Char(c)),
+                None if i + 1 < self.words.len() => Some(Next::Char(' ')),
+                None => None,
+            };
+        }
         let rest = self.words[i].strip_prefix(self.typed[i].as_str());
         match rest.map(|r| r.chars().next()) {
-            // No backspace hint when backspace is off, nor a clue to a mistake in blind mode.
-            None if self.confidence == Confidence::Max || self.blind => None,
+            None if self.confidence == Confidence::Max => None,
             None => Some(Next::Backspace),
             Some(Some(c)) if self.lazy => Some(Next::Char(base_letter(c))),
             Some(Some(c)) => Some(Next::Char(c)),
@@ -850,14 +859,28 @@ mod tests {
         t.blind = true;
         let start = Instant::now();
         t.type_char('x', start);
-        assert_eq!(t.next_key(), None, "the hint doesn't reveal the mistake");
+        assert_eq!(
+            t.next_key(),
+            Some(Next::Char('b')),
+            "the hint doesn't reveal the mistake"
+        );
         t.type_char('b', start);
+        assert_eq!(t.next_key(), Some(Next::Char(' ')), "past the word: space");
         t.backspace();
-        type_str(&mut t, "a cd", start, 10);
+        t.backspace();
+        t.type_char('a', start);
+        assert_eq!(t.next_key(), Some(Next::Char('b')));
+        type_str(&mut t, "b cd", start, 10);
         assert!(t.finished());
         let s = t.stats(start + Duration::from_millis(100));
         assert!(s.accuracy < 100.0, "errors show on the results screen");
         assert!(s.failure.is_none());
+        // A weak-keyboard accented letter hints its base letter in lazy mode too.
+        let mut t = test(&["aé"], Limit::Words(1));
+        t.blind = true;
+        t.lazy = true;
+        t.type_char('x', start);
+        assert_eq!(t.next_key(), Some(Next::Char('e')));
     }
 
     #[test]
@@ -889,13 +912,21 @@ mod tests {
             Some(Failure::Accuracy { min: 90, .. })
         ));
 
-        // Zen has no end nor target: minimums don't fail it.
-        let mut t = Test::zen();
-        t.min_wpm = 50;
-        t.type_char('a', start);
-        assert!(!t.tick(at(5000)));
-        t.finish(at(5000));
-        assert!(t.stats(at(5000)).failure.is_none());
+        // Zen and text sessions have no target end: minimums don't fail them.
+        for limit in [Limit::Zen, Limit::Text] {
+            let mut t = if limit == Limit::Zen {
+                Test::zen()
+            } else {
+                test(&["hello", "world"], Limit::Text)
+            };
+            t.min_wpm = 50;
+            t.min_acc = 100;
+            t.type_char('x', start);
+            assert!(!t.tick(at(5000)), "{limit:?}");
+            t.finish(at(5000));
+            assert!(t.finished(), "{limit:?}");
+            assert!(t.stats(at(5000)).failure.is_none(), "{limit:?}");
+        }
     }
 
     #[test]
