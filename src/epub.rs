@@ -310,7 +310,7 @@ const BLOCKS: &[&str] = &[
 const SKIPPED: &[&str] = &["head", "script", "style", "svg", "math"];
 
 /// XHTML to plain text: a blank line after each block, other line breaks become spaces.
-/// Headings become one `HEADING` paragraph each; `anchors` are table of contents entries
+/// Footnote calls are left out (see `is_note_call`). Headings become one `HEADING` paragraph each; `anchors` are table of contents entries
 /// (element id, or the document's start for `None`) put as `TOC` paragraphs where they point.
 // shortcut: a hand-written scanner, not an XML parser; good enough for EPUB XHTML, switch to a
 // real parser (quick-xml) if books show up that it reads wrong.
@@ -323,9 +323,15 @@ pub fn html_to_text(html: &str, anchors: &[(Option<&str>, usize)]) -> String {
         .collect();
     // Where the open heading starts: an anchor inside it goes before it.
     let mut heading: Option<usize> = None;
+    // Inside a link to an anchor, inside `<sup>`, inside a link marked as a note reference.
+    let (mut in_anchor_link, mut sup_depth, mut in_noteref) = (false, 0usize, false);
     let mut rest = html;
     while let Some(lt) = rest.find('<') {
-        push_text(&mut out, &rest[..lt]);
+        let text = decode_entities(&rest[..lt]);
+        let note_call = in_noteref || ((in_anchor_link || sup_depth > 0) && is_note_call(&text));
+        if !note_call {
+            push_text(&mut out, &text);
+        }
         rest = &rest[lt..];
         if let Some(comment) = rest.strip_prefix("<!--") {
             rest = comment.find("-->").map_or("", |i| &comment[i + 3..]);
@@ -345,6 +351,18 @@ pub fn html_to_text(html: &str, anchors: &[(Option<&str>, usize)]) -> String {
             .unwrap_or_default()
             .to_ascii_lowercase();
         let self_closing = tag.ends_with('/');
+        match (name.as_str(), closing) {
+            ("a", false) if !self_closing => {
+                in_anchor_link = attr(tag, "href").is_some_and(|h| h.contains('#'));
+                in_noteref = ["epub:type", "role"]
+                    .iter()
+                    .any(|a| attr(tag, a).is_some_and(|v| v.contains("noteref")));
+            }
+            ("a", true) => (in_anchor_link, in_noteref) = (false, false),
+            ("sup", false) if !self_closing => sup_depth += 1,
+            ("sup", true) => sup_depth = sup_depth.saturating_sub(1),
+            _ => {}
+        }
         if !closing && !self_closing && SKIPPED.contains(&name.as_str()) {
             let end = format!("</{name}");
             let lower = rest.to_ascii_lowercase();
@@ -381,12 +399,22 @@ pub fn html_to_text(html: &str, anchors: &[(Option<&str>, usize)]) -> String {
             out.push_str(if heading.is_some() { " " } else { "\n\n" });
         }
     }
-    push_text(&mut out, rest);
+    push_text(&mut out, &decode_entities(rest));
     out
 }
 
+/// A footnote call's text: `1`, `12`, `*`, `†`, `[3]`, `(4)`. Only looked at inside a `<sup>` or
+/// a link to an anchor, so `1<sup>er</sup>` and `XIX<sup>e</sup>` stay.
+fn is_note_call(text: &str) -> bool {
+    let call = text.trim();
+    !call.is_empty()
+        && call.chars().count() <= 6
+        && call.chars().any(|c| !"[]()".contains(c))
+        && call.chars().all(|c| c.is_ascii_digit() || "*†‡[]()".contains(c))
+}
+
 fn push_text(out: &mut String, text: &str) {
-    for c in decode_entities(text).chars() {
+    for c in text.chars() {
         out.push(if c == '\n' || c == '\r' { ' ' } else { c });
     }
 }
@@ -463,6 +491,22 @@ mod tests {
                 vec!["It", "was", "a", "dark", "and", "stormy", "night…"],
                 vec!["Tom", "&", "Jerry’s"],
                 vec!["end"],
+            ]
+        );
+    }
+
+    #[test]
+    fn footnote_calls_are_left_out() {
+        let html = r##"<p>Jean-Jacques <a href="031.html#a642"><span class="t1">Rousseau</span><span class="t2">1</span></a></p>
+            <p>Dit<sup><a href="#n2">2</a></sup> et<a href="#n3">[3]</a> ici<sup>*</sup>.</p>
+            <p>Vu<a epub:type="noteref" href="n.xhtml#x">note iv</a> au XIX<sup>e</sup> le 1<sup>er</sup>,
+            page <a href="p.xhtml">12</a>, chapitre <a href="#c">IV</a>.</p>"##;
+        assert_eq!(
+            crate::text::paragraphs(&html_to_text(html, &[])),
+            vec![
+                vec!["Jean-Jacques", "Rousseau"],
+                vec!["Dit", "et", "ici."],
+                vec!["Vu", "au", "XIXe", "le", "1er,", "page", "12,", "chapitre", "IV."],
             ]
         );
     }
