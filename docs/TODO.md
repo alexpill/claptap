@@ -231,7 +231,14 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
 - [x] Paragraph breaks shown in the words view: each paragraph starts a new line (`display::wrap` breaks)
 - [x] Text normalization (pure, unit-tested): curly quotes → straight, `…` → `...`, dashes,
       non-breaking spaces, ligatures; French `« mot »` glued to `"mot"`. Accents stay.
-- [ ] Option to keep typographic characters as they are (`’`, `«`, `—`...)
+- [x] `œ` / `æ` typed as `oe` / `ae` (text, word lists), rarer quote marks `ʼ ‹ ›` straightened
+  - `text::typable`, per word after the text's key, so saved reading positions still match.
+- [ ] Option to keep typographic characters as they are (`’`, `«`, `—`, `œ`...)
+- [x] `text` always in the option bar: without a loaded text it opens the "open book…" list
+- [x] Text and zen sessions stop their clock after 5 s without a key (`paused` in the top bar);
+      the break counts as 5 s (`Test::idle_pause`)
+- [x] Resumed text: the end of the previous session (up to 2 lines) shown above it, read-only
+      (`App::text_context`)
 - [x] Resume: position saved per book (`books.json` in the data dir, keyed by file hash), `claptap --text`
       on the same file starts where you stopped; a session ends on Esc, not on a timer
   - `src/books.rs`; the key is a hash of the words (moved/renamed file keeps its place, edited text
@@ -330,6 +337,7 @@ Graph math (ticks, smoothing, scaling) goes in a pure module (`src/graph.rs`) wi
       `error`, and doesn't look like the rest of the theme. Add graph colors to `Theme` (wpm, raw,
       errors, axes, legend), set per built-in theme and in `[themes.<name>]`, as part of this redesign
 - [ ] Nice axis ticks: round bounds and steps (0/20/40/60 rather than 0/23.5/47), labels on both axes
+- [x] Graph background from the theme (the chart's canvas painted the terminal's)
 - [ ] Value-based color gradient on the wpm line (low → high), like btop's cpu graph
 - [ ] Filled area under the main series (braille fill or half-blocks `▄`), line on top
 - [ ] Error markers as a separate thin strip under the graph (`▁▃▅` by error count per second)

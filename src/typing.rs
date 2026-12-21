@@ -240,6 +240,11 @@ pub struct Test {
     progress: Vec<(f64, usize)>,
     /// Wrong keys per word (fixed mistakes still count), for the results screen.
     word_errors: Vec<u32>,
+    /// Text and zen sessions: after this long without a key the clock stops (`paused`), and
+    /// the next key resumes it as if the break had lasted only this long.
+    pub idle_pause: Option<Duration>,
+    /// The last typed key, for `idle_pause`.
+    last_key: Option<Instant>,
 }
 
 impl Test {
@@ -255,7 +260,7 @@ impl Test {
     /// Ends a started zen or text test now; does nothing otherwise.
     pub fn finish(&mut self, now: Instant) {
         if matches!(self.limit, Limit::Zen | Limit::Text) && self.started() && !self.finished() {
-            self.finish_at(now);
+            self.finish_at(self.clock(now));
         }
     }
 
@@ -311,6 +316,8 @@ impl Test {
             failure: None,
             progress: Vec::new(),
             word_errors: vec![0],
+            idle_pause: None,
+            last_key: None,
         }
     }
 
@@ -329,9 +336,31 @@ impl Test {
 
     pub fn elapsed(&self, now: Instant) -> f64 {
         match self.start {
-            Some(s) => (self.end.unwrap_or(now) - s).as_secs_f64(),
+            Some(s) => (self.end.unwrap_or(self.clock(now)) - s).as_secs_f64(),
             None => 0.0,
         }
+    }
+
+    /// `now`, or the moment the clock stopped while `paused`.
+    fn clock(&self, now: Instant) -> Instant {
+        match (self.idle_pause, self.last_key) {
+            (Some(idle), Some(last)) => now.min(last + idle),
+            _ => now,
+        }
+    }
+
+    /// The clock is stopped: no key for `idle_pause` in a running session.
+    pub fn paused(&self, now: Instant) -> bool {
+        self.started() && !self.finished() && self.clock(now) < now
+    }
+
+    /// Moves the start forward by the idle time past `idle_pause`, so the break doesn't count.
+    fn resume(&mut self, now: Instant) {
+        let clock = self.clock(now);
+        if let Some(start) = &mut self.start {
+            *start += now - clock;
+        }
+        self.last_key = Some(now);
     }
 
     /// Ends a time-mode test once its duration is over, or fails it under a minimum during the
@@ -365,6 +394,7 @@ impl Test {
         if self.finished() {
             return;
         }
+        self.resume(now);
         let start = *self.start.get_or_insert(now);
         let t = (now - start).as_secs_f64();
         let i = self.typed.len() - 1;
@@ -731,6 +761,31 @@ mod tests {
         for (i, c) in s.chars().enumerate() {
             t.type_char(c, start + Duration::from_millis(step_ms * i as u64));
         }
+    }
+
+    #[test]
+    fn idle_pause_stops_the_clock() {
+        let mut t = test(&["ab", "cd", "ef"], Limit::Text);
+        t.idle_pause = Some(Duration::from_secs(5));
+        let start = Instant::now();
+        type_str(&mut t, "ab ", start, 1000);
+        let at = |s: u64| start + Duration::from_secs(s);
+        assert!(!t.paused(at(4)));
+        assert_eq!(t.elapsed(at(4)), 4.0);
+        // Keys at 0, 1 and 2 s: the clock stops at 7 s.
+        assert!(t.paused(at(8)));
+        assert_eq!(t.elapsed(at(60)), 7.0, "stopped 5 s after the last key");
+        // The next key resumes it: the break counts as 5 s.
+        t.type_char('c', at(60));
+        assert!(!t.paused(at(60)));
+        assert_eq!(t.elapsed(at(61)), 8.0);
+        assert_eq!(t.keystrokes.last().unwrap().0, 7.0);
+        t.finish(at(100));
+        assert_eq!(
+            t.elapsed(at(200)),
+            12.0,
+            "esc during a pause doesn't count the pause"
+        );
     }
 
     #[test]

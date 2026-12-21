@@ -65,6 +65,7 @@ impl Source {
             marks.push(Chapter { title, start });
         }
         let key = key(&words);
+        let words = words.iter().map(|w| typable(w)).collect();
         Source {
             name,
             words,
@@ -147,7 +148,7 @@ pub fn strip_gutenberg(text: &str) -> &str {
 }
 
 /// Typographic characters replaced by what a keyboard types: straight quotes, `...`, `-`,
-/// plain spaces, ligatures split. Accents and letters like `œ` stay.
+/// plain spaces, typographic ligatures split. Accents stay; `œ` is split later by `typable`.
 // shortcut: always on; add an option to keep typographic characters when someone asks.
 pub fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -168,6 +169,32 @@ pub fn normalize(text: &str) -> String {
             '\r' => {}
             '\n' => out.push('\n'),
             c if c.is_whitespace() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// A word as a keyboard types it, after `normalize`: `œ` and `æ` as two letters (hardly any
+/// keyboard has them and nearly nobody types them), the rarer quote marks `ʼ ‹ ›` straight.
+/// A capital is `Oe` before a lowercase letter (`Œuvre`), `OE` otherwise (`ŒUVRE`).
+/// Applied after `key`, so reading positions saved before it still match.
+// shortcut: always on, word lists included; bépo users can type `œ`, make it optional if asked.
+pub fn typable(word: &str) -> String {
+    if !word.contains(['œ', 'Œ', 'æ', 'Æ', 'ʼ', '‹', '›']) {
+        return word.to_string();
+    }
+    let mut out = String::with_capacity(word.len() + 4);
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        let lower_next = chars.peek().is_some_and(|n| n.is_lowercase());
+        match c {
+            'œ' => out.push_str("oe"),
+            'æ' => out.push_str("ae"),
+            'Œ' => out.push_str(if lower_next { "Oe" } else { "OE" }),
+            'Æ' => out.push_str(if lower_next { "Ae" } else { "AE" }),
+            'ʼ' => out.push('\''),
+            '‹' | '›' => out.push('"'),
             c => out.push(c),
         }
     }
@@ -237,6 +264,20 @@ mod tests {
             "L'été... \"quoted\" - a b ! finely\n"
         );
         assert_eq!(normalize("œuvre Ça"), "œuvre Ça");
+    }
+
+    #[test]
+    fn ligatures_and_rare_quotes_become_typable() {
+        assert_eq!(typable("cœur"), "coeur");
+        assert_eq!(typable("Œuvre"), "Oeuvre");
+        assert_eq!(typable("ŒUVRE"), "OEUVRE");
+        assert_eq!(typable("Lætitia"), "Laetitia");
+        assert_eq!(typable("‹ilʼs›"), "\"il's\"");
+        assert_eq!(typable("Ça"), "Ça");
+        // The key is the one of the text as it was, so saved positions still match.
+        let s = Source::new("x".into(), vec!["sœur".into()]);
+        assert_eq!(s.words, ["soeur"]);
+        assert_eq!(s.key, key(&["sœur".to_string()]));
     }
 
     #[test]
