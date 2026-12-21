@@ -486,3 +486,11 @@ and run with plain Rust tooling or a downloaded binary, on Linux, macOS and Wind
 - [ ] Very long words wider than the panel get wrapped instead of overflowing
 - [ ] Wide/unicode characters (CJK, emoji) width handling in word wrapping
 - [ ] Startup time and idle CPU (only redraw on change / once per second)
+
+## Later — Graphical front end (only if one is ever built)
+
+Ideas that need audio or a window, out of scope for the terminal app.
+
+- [ ] Keyboard sounds per switch type (linear, tactile, clicky, typewriter...), picked in the settings
+- [ ] Background noise generator for focus, like mynoise.net: nature sounds (rain, forest,
+      waves...) and colored noise, with a volume per sound
