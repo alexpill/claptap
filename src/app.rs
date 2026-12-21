@@ -1614,7 +1614,8 @@ impl App {
                 record.accuracy = s.accuracy;
                 record.consistency = s.consistency;
                 record.correct_chars = s.correct_chars;
-                record.incorrect_chars = s.incorrect_chars;
+                // Extras counted as incorrect, as in records written before they were split.
+                record.incorrect_chars = s.incorrect_chars + s.extra_chars;
                 record.duration = s.duration;
                 if self.mode == Mode::Quote {
                     record.ghost = test.ghost(now);
