@@ -275,7 +275,10 @@ Builds on zen mode (no timer) and on punctuation support (phase 2).
       sections and other headings dim, on their own lines (`text::Aside`, `App::text_asides`)
   - The caret goes from the last word before a title to the first one after it; titles right
     above the caret's line stay in view. Front and back matter stay out, as before.
-- [ ] Footnote calls glued to words (`Rousseau1`): drop links to notes whose text is a number
+- [x] Footnote calls glued to words (`Rousseau1`): drop links to notes whose text is a number
+  - A number, `*`, `†` or `[3]` inside a `<sup>` or a link to an anchor is left out, and so is a
+    whole `epub:type="noteref"` link; `1<sup>er</sup>` stays. Saved positions in such books start
+    over (the words' hash changes).
 - [ ] Reading-friendly view: more visible lines and context around the cursor than in a test
 - [x] Untitled chapters (EPUB without headings) named after their first paragraph when it is short
 
