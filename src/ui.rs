@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
@@ -521,6 +521,10 @@ fn config_bar(app: &App) -> Line<'static> {
 
 fn top_line(app: &App, now: Instant) -> Line<'static> {
     let t = &app.theme;
+    if !matches!(app.screen, Screen::Playing) {
+        // The results show the final stats; the top bar says which test they are for.
+        return Line::from(vec![" test ".fg(t.dim), app.test_items().join(" · ").fg(t.text)]);
+    }
     let stat = |label: &'static str, value: String| [format!(" {label} ").fg(t.dim), value.bold()];
     let left = |elapsed: f64| format!("{:.0}s", (app.length as f64 - elapsed).max(0.0).ceil());
     let stats = match &app.game {
@@ -1160,21 +1164,6 @@ fn summary(f: &mut Frame, t: &Theme, title: &str, items: &[(&str, String)], area
     }
 }
 
-/// Dim labels with bold accent values, two spaces apart, for one summary line.
-fn stat_spans(t: &Theme, items: &[(&str, String)]) -> Vec<Span<'static>> {
-    items
-        .iter()
-        .enumerate()
-        .flat_map(|(i, (label, value))| {
-            let gap = (i > 0).then(|| Span::styled("  ", Style::new().fg(t.dim)));
-            gap.into_iter().chain([
-                Span::styled(format!("{label} "), Style::new().fg(t.dim)),
-                Span::styled(value.clone(), Style::new().fg(t.accent).bold()),
-            ])
-        })
-        .collect()
-}
-
 /// Line chart from x = 1 to `max_x`, y from 0 to a round value above every point.
 fn chart<'a>(t: &Theme, title: &'a str, datasets: Vec<Dataset<'a>>, max_x: f64, max_y: f64) -> Chart<'a> {
     let max_x = max_x.max(2.0);
@@ -1226,50 +1215,66 @@ fn draw_pb(f: &mut Frame, t: &Theme, pb: Option<Pb>, unit: &str, value: f64, are
     f.render_widget(Paragraph::new(line).alignment(Alignment::Center), area);
 }
 
-/// Right-hand panel of the big score header: raw, consistency, time, then the status.
-fn draw_result_panel(f: &mut Frame, t: &Theme, stats: &Stats, status: Option<(&str, Style)>, area: Rect) {
-    let block = padded_panel(t, "result");
-    let inner = block.inner(area);
-    let width = inner.width.max(1) as usize;
-    let mut lines = vec![
-        Line::from(stat_spans(
-            t,
-            &[
-                ("raw", format!("{:.0}", stats.raw)),
-                ("cons", format!("{:.0}%", stats.consistency)),
-            ],
-        )),
-        Line::from(stat_spans(t, &[("time", results::duration(stats.duration))])),
+/// Small score panel left of the graph when the big digits don't fit.
+fn draw_small_score(f: &mut Frame, t: &Theme, stats: &Stats, area: Rect) {
+    let value = |v: String| Span::styled(v, Style::new().fg(t.accent).bold());
+    let lines = vec![
+        Line::from(vec![
+            Span::styled("wpm ", Style::new().fg(t.dim)),
+            value(format!("{:.0}", stats.wpm)),
+        ]),
+        Line::from(vec![
+            Span::styled("acc ", Style::new().fg(t.dim)),
+            value(format!("{:.0}%", stats.accuracy)),
+        ]),
     ];
-    if let Some((text, style)) = status {
-        let room = inner.height.saturating_sub(lines.len() as u16) as usize;
-        lines.extend(
-            results::wrap_text(text, width)
-                .into_iter()
-                .take(room)
-                .map(|line| Line::from(Span::styled(line, style))),
-        );
-    }
-    f.render_widget(Paragraph::new(lines).block(block), area);
+    f.render_widget(Paragraph::new(lines).block(padded_panel(t, "score")), area);
 }
 
-/// One-line summary when the big score doesn't fit.
-fn draw_compact_header(f: &mut Frame, t: &Theme, stats: &Stats, status: Option<(&str, Style)>, area: Rect) {
-    let block = padded_panel(t, "result");
-    let mut lines = vec![Line::from(stat_spans(
-        t,
-        &[
-            ("wpm", format!("{:.0}", stats.wpm)),
-            ("acc", format!("{:.0}%", stats.accuracy)),
-            ("raw", format!("{:.0}", stats.raw)),
-            ("cons", format!("{:.0}%", stats.consistency)),
-            ("time", results::duration(stats.duration)),
-        ],
-    ))];
+/// The stats row under the graph: dim labels over values, one column each, and the personal
+/// best or failure on the bottom border.
+fn draw_stats_row(f: &mut Frame, app: &App, stats: &Stats, status: Option<(String, Style)>, area: Rect) {
+    let t = &app.theme;
+    let stat = |label, short, value: String| results::Stat { label, short, value };
+    let row = [
+        stat("raw", "raw", format!("{:.0}", stats.raw)),
+        stat("consistency", "cons", format!("{:.0}%", stats.consistency)),
+        stat("time", "time", results::duration(stats.duration)),
+        stat("session", "session", results::session(app.session_time)),
+        stat("correct", "corr", stats.correct_chars.to_string()),
+        stat("incorrect", "inc", stats.incorrect_chars.to_string()),
+        stat("extra", "extra", stats.extra_chars.to_string()),
+        stat("missed", "miss", stats.missed_chars.to_string()),
+    ];
+    let mut block = padded_panel(t, "result");
     if let Some((text, style)) = status {
-        lines.push(Line::from(Span::styled(text.to_string(), style)));
+        block = block.title_bottom(Line::from(Span::styled(format!(" {text} "), style)).centered());
     }
-    f.render_widget(Paragraph::new(lines).block(block), area);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let labels = results::stat_labels(&row, inner.width as usize);
+    let cols = Layout::horizontal(
+        row.iter()
+            .zip(&labels)
+            .map(|(s, label)| Constraint::Length(label.chars().count().max(s.value.chars().count()) as u16)),
+    )
+    .flex(Flex::SpaceBetween)
+    .spacing(results::STAT_GAP as u16)
+    .split(inner);
+    for (i, ((s, label), col)) in row.iter().zip(&labels).zip(cols.iter()).enumerate() {
+        // Characters: mistakes stand out in the error color, zero counts stay dim.
+        let color = match i {
+            5..=7 if s.value != "0" => t.error,
+            5..=7 => t.dim,
+            3 => t.text,
+            _ => t.accent,
+        };
+        let text = vec![
+            Line::from(label.fg(t.dim)),
+            Line::from(Span::styled(s.value.clone(), Style::new().fg(color).bold())),
+        ];
+        f.render_widget(Paragraph::new(text), *col);
+    }
 }
 
 fn draw_wpm_chart(f: &mut Frame, t: &Theme, stats: &Stats, area: Rect) {
@@ -1301,15 +1306,12 @@ fn draw_wpm_chart(f: &mut Frame, t: &Theme, stats: &Stats, area: Rect) {
 fn draw_results(f: &mut Frame, app: &App, stats: &Stats, area: Rect) {
     let t = &app.theme;
     let quote = app.quote.as_ref().filter(|_| app.mode == Mode::Quote);
-    let test_items = app.test_items();
-    // Borders plus one column of padding on each side.
-    let inner_left = results::left_width(area.width).saturating_sub(4) as usize;
-    let test_lines = results::wrap_items(&test_items, inner_left);
     let missed_items = results::missed_items(&stats.most_missed);
-    let missed_lines = results::wrap_items(&missed_items, inner_left);
-    let quote_credit_lines = u16::from(quote.is_some());
+    let (missed_w, quote_w) = results::bottom_widths(area.width, !missed_items.is_empty(), quote.is_some());
+    // Borders plus one column of padding on each side.
+    let missed_lines = results::wrap_items(&missed_items, missed_w.saturating_sub(4) as usize);
     let quote_text_lines = quote
-        .map(|q| results::quote_lines(q, area.width.saturating_sub(4) as usize))
+        .map(|q| results::quote_lines(q, quote_w.saturating_sub(4) as usize))
         .unwrap_or_default();
 
     let wpm_big = display::big(&format!("{:.0}", stats.wpm));
@@ -1323,18 +1325,16 @@ fn draw_results(f: &mut Frame, app: &App, stats: &Stats, area: Rect) {
         area.height,
         results::Fit {
             big_widths,
-            has_status: stats.failure.is_some() || app.pb.is_some(),
-            quote_credit_lines,
+            quote_credit_lines: u16::from(quote.is_some()),
             quote_text_lines: quote_text_lines.len() as u16,
-            test_lines: test_lines.len() as u16,
             missed_lines: missed_lines.len() as u16,
         },
     );
 
-    let [header, main, quote_area] = Layout::vertical([
-        Constraint::Length(plan.header_height),
-        Constraint::Length(plan.main_height),
-        Constraint::Length(plan.quote_height),
+    let [top, stats_area, bottom] = Layout::vertical([
+        Constraint::Length(plan.top_height),
+        Constraint::Length(plan.stats_height),
+        Constraint::Length(plan.bottom_height),
     ])
     .areas(area);
 
@@ -1344,25 +1344,22 @@ fn draw_results(f: &mut Frame, app: &App, stats: &Stats, area: Rect) {
         app.pb.map(|pb| {
             let info = results::pb_info(pb, "wpm", stats.wpm);
             let style = if info.highlight {
-                Style::new().fg(t.normal).bold()
+                Style::new().fg(t.accent).bold()
             } else {
                 Style::new().fg(t.dim)
             };
             (info.text, style)
         })
     };
-    let status_ref = status.as_ref().map(|(text, style)| (text.as_str(), *style));
 
-    if plan.big {
-        if let (Some(wpm), Some(acc)) = (&wpm_big, &acc_big) {
-            let wpm_w = wpm[0].chars().count() as u16 + 2;
-            let acc_w = acc[0].chars().count() as u16 + 2;
-            let [wpm_area, acc_area, result_area] = Layout::horizontal([
-                Constraint::Length(wpm_w),
-                Constraint::Length(acc_w),
-                Constraint::Fill(1),
-            ])
-            .areas(header);
+    let [score, graph_area] =
+        Layout::horizontal([Constraint::Length(plan.score_width), Constraint::Fill(1)]).areas(top);
+    match (&wpm_big, &acc_big) {
+        (Some(wpm), Some(acc)) if plan.big => {
+            let big_height = display::BIG_HEIGHT as u16 + 2;
+            let [wpm_area, acc_area] =
+                Layout::vertical([Constraint::Length(big_height), Constraint::Length(big_height)])
+                    .areas(score);
             let big_lines = |rows: &[String; display::BIG_HEIGHT], color: Color| {
                 rows.iter()
                     .map(|row| Line::from(Span::styled(row.clone(), Style::new().fg(color))))
@@ -1377,69 +1374,43 @@ fn draw_results(f: &mut Frame, app: &App, stats: &Stats, area: Rect) {
             f.render_widget(
                 Paragraph::new(big_lines(acc, t.normal))
                     .alignment(Alignment::Center)
-                    .block(panel(t, "accuracy %")),
+                    .block(panel(t, "acc %")),
                 acc_area,
             );
-            draw_result_panel(f, t, stats, status_ref, result_area);
         }
-    } else {
-        draw_compact_header(f, t, stats, status_ref, header);
-    }
-
-    let [left, graph_area] =
-        Layout::horizontal([Constraint::Length(plan.left_width), Constraint::Fill(1)]).areas(main);
-    if plan.chars_height > 0 {
-        summary(
+        _ => draw_small_score(
             f,
             t,
-            "chars",
-            &[
-                ("correct", stats.correct_chars.to_string()),
-                ("incorrect", stats.incorrect_chars.to_string()),
-                ("extra", stats.extra_chars.to_string()),
-                ("missed", stats.missed_chars.to_string()),
-            ],
+            stats,
             Rect {
-                height: plan.chars_height,
-                ..left
+                height: score.height.min(results::SCORE_SMALL_HEIGHT),
+                ..score
             },
-        );
-    }
-    let panels = Layout::vertical([
-        Constraint::Length(plan.chars_height),
-        Constraint::Length(plan.test_height),
-        Constraint::Length(plan.missed_height),
-        Constraint::Fill(1),
-    ])
-    .split(left);
-    if plan.test_height > 0 {
-        let block = padded_panel(t, "test");
-        let inner = block.inner(panels[1]);
-        let lines = test_lines
-            .iter()
-            .take(inner.height as usize)
-            .map(|line| Line::from(Span::styled(line.clone(), Style::new().fg(t.text))))
-            .collect::<Vec<_>>();
-        f.render_widget(Paragraph::new(lines).block(block), panels[1]);
-    }
-    if plan.missed_height > 0 {
-        let block = padded_panel(t, "most missed");
-        let inner = block.inner(panels[2]);
-        let lines = missed_lines
-            .iter()
-            .take(inner.height as usize)
-            .map(|line| Line::from(Span::styled(line.clone(), Style::new().fg(t.text))))
-            .collect::<Vec<_>>();
-        f.render_widget(Paragraph::new(lines).block(block), panels[2]);
+        ),
     }
     draw_wpm_chart(f, t, stats, graph_area);
 
-    if plan.quote_height > 0
-        && let Some(quote) = quote
-    {
-        let block = padded_panel(t, "quote");
-        let inner = block.inner(quote_area);
-        let mut lines = Vec::new();
+    if plan.stats_height > 0 {
+        draw_stats_row(f, app, stats, status, stats_area);
+    }
+
+    if plan.bottom_height == 0 {
+        return;
+    }
+    let missed_w = if plan.show_missed { missed_w } else { 0 };
+    let [missed_area, quote_area] =
+        Layout::horizontal([Constraint::Length(missed_w), Constraint::Fill(1)]).areas(bottom);
+    if plan.show_missed {
+        let lines = missed_lines
+            .iter()
+            .map(|line| Line::from(Span::styled(line.clone(), Style::new().fg(t.text))))
+            .collect::<Vec<_>>();
+        f.render_widget(
+            Paragraph::new(lines).block(padded_panel(t, "most missed")),
+            missed_area,
+        );
+    }
+    if let Some(quote) = quote {
         let credit = &quote.credit;
         let mut spans = Vec::new();
         if let Some(author) = &credit.author {
@@ -1447,17 +1418,17 @@ fn draw_results(f: &mut Frame, app: &App, stats: &Stats, area: Rect) {
             spans.push(Span::styled(" · ", Style::new().fg(t.dim)));
         }
         spans.push(Span::styled(credit.work_with_year(), Style::new().fg(t.dim)));
-        lines.push(Line::from(spans));
+        let mut lines = vec![Line::from(spans)];
         if plan.show_quote_text {
-            let room = inner.height.saturating_sub(lines.len() as u16) as usize;
+            // The quote panel may be wider than planned when most missed was dropped.
+            let width = quote_area.width.saturating_sub(4) as usize;
             lines.extend(
-                quote_text_lines
-                    .iter()
-                    .take(room)
-                    .map(|line| Line::from(Span::styled(line.clone(), Style::new().fg(t.dim).italic()))),
+                results::quote_lines(quote, width)
+                    .into_iter()
+                    .map(|line| Line::from(Span::styled(line, Style::new().fg(t.dim).italic()))),
             );
         }
-        f.render_widget(Paragraph::new(lines).block(block), quote_area);
+        f.render_widget(Paragraph::new(lines).block(padded_panel(t, "quote")), quote_area);
     }
 }
 
@@ -1573,34 +1544,39 @@ mod tests {
     }
 
     #[test]
-    fn results_pads_panels_and_sizes_the_test_panel_to_its_content() {
-        let app = results_app(None);
-        let rows = render(&app);
-        for text in ["raw 88", "words 10", "alpha ×2"] {
-            assert_padded(row(&rows, text), text);
+    fn results_put_the_graph_beside_the_score_and_the_stats_under_it() {
+        let rows = render(&results_app(None));
+        // 100×30: big wpm over big accuracy, the graph beside them.
+        let graph = rows
+            .iter()
+            .position(|row| row.contains(" wpm / second "))
+            .unwrap();
+        assert!(
+            rows[graph].starts_with("╭ wpm "),
+            "score column left of the graph"
+        );
+        assert!(rows.iter().any(|row| row.starts_with("╭ acc % ")));
+        // One stats row under the graph: labels over values.
+        let stats = rows.iter().position(|row| row.contains("╭ result ")).unwrap();
+        assert!(stats > graph);
+        let labels = &rows[stats + 1];
+        for label in [
+            "raw",
+            "consistency",
+            "time",
+            "session",
+            "correct",
+            "incorrect",
+            "missed",
+        ] {
+            assert!(labels.contains(label), "{label} in {labels:?}");
         }
-        assert_padded(row(&rows, "time 2.4s"), "time 2.4s");
-        // The test panel is three rows tall (border, one line, border), most missed right under.
-        let title = rows.iter().position(|row| row.contains(" test ")).unwrap();
-        assert!(
-            rows[title + 1].starts_with("│ words 10"),
-            "test content sits right under the title"
-        );
-        assert!(
-            rows[title + 2].starts_with("╰"),
-            "test panel ends after one content line"
-        );
-        assert!(
-            rows[title + 3].starts_with("╭ most missed"),
-            "the next panel follows right under it"
-        );
-        // The graph keeps the full height of the middle area, beside and below the panels.
-        // Most missed (one line) is the last left panel.
-        let last_left = rows.iter().position(|row| row.contains(" most missed ")).unwrap() + 2;
-        assert!(
-            rows[last_left + 1].starts_with(' ') && rows[last_left + 1].contains('│'),
-            "the graph goes on under the left panels"
-        );
+        assert_padded(labels, "raw");
+        assert!(rows[stats + 2].contains("2.4s"));
+        // Most missed under the stats row; the top bar names the finished test.
+        assert_padded(row(&rows, "alpha ×2"), "alpha ×2");
+        assert!(rows[stats + 4].starts_with("╭ most missed"));
+        assert!(rows[1].contains("test words 10"), "top bar: {:?}", rows[1]);
     }
 
     #[test]
@@ -1621,5 +1597,10 @@ mod tests {
             "Voltaire · Candide (1759)",
         );
         assert!(rows.iter().any(|row| row.contains("to be or not")));
+        assert!(
+            rows[1].contains("test quote short"),
+            "the quote's own length group, not the `all` filter: {:?}",
+            rows[1]
+        );
     }
 }

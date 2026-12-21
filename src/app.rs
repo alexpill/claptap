@@ -160,6 +160,8 @@ pub struct App {
     pub error: Option<String>,
     /// The last finished run against the personal best, shown on the results screen.
     pub pb: Option<stats::Pb>,
+    /// Seconds spent in finished tests since the app started (not saved).
+    pub session_time: f64,
     /// The personal best for the current test's settings, read at each restart when `pace = "pb"`.
     pace_pb: Option<f64>,
     /// The text's speed in the history (wpm, seconds), read at each restart in text mode.
@@ -375,6 +377,7 @@ impl App {
             unsaved: None,
             history_path: None,
             pb: None,
+            session_time: 0.0,
             pace_pb: None,
             text_speed: None,
             pace_ghost: None,
@@ -462,7 +465,12 @@ impl App {
 
     /// The test's settings for the results screen's "test" panel.
     pub fn test_items(&self) -> Vec<String> {
-        results::test_settings(&self.record_key(), &self.mode.length_label(self.length))
+        // A quote says the length group it falls in rather than the filter it was picked with.
+        let length = match (self.mode, &self.quote) {
+            (Mode::Quote, Some(quote)) => quote.length().name().to_string(),
+            _ => self.mode.length_label(self.length),
+        };
+        results::test_settings(&self.record_key(), &length)
     }
 
     /// Switches to text mode on `source`.
@@ -1717,6 +1725,7 @@ impl App {
                 // Extras counted as incorrect, as in records written before they were split.
                 record.incorrect_chars = s.incorrect_chars + s.extra_chars;
                 record.duration = s.duration;
+                self.session_time += s.duration;
                 if self.mode == Mode::Quote {
                     record.ghost = test.ghost(now);
                 }
@@ -1732,6 +1741,7 @@ impl App {
                 record.correct_chars = s.completed;
                 record.incorrect_chars = s.errors as usize;
                 record.duration = s.duration;
+                self.session_time += s.duration;
                 Screen::StratagemResults(s)
             }
         };
