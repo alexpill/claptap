@@ -86,7 +86,7 @@ claptap --quote short      # a sentence from a book (all, short, medium, long); 
 claptap --zen              # free typing, no words to copy; esc shows the results
 claptap gutenberg alice --lang fr   # search Project Gutenberg's free books (French ones here)
 claptap gutenberg --get 5781 --type # download a book to your documents folder and type it
-claptap --text book.epub   # type a book (.epub or .txt), resuming where you stopped; curly quotes, … and dashes made typeable
+claptap --text book.epub   # type a book (.epub or .txt), resuming where you stopped; curly quotes, «», …, dashes and œ made typeable; the clock pauses after 5 s idle
 claptap --stratagem        # stratagem drill: enter arrow codes against the clock
 claptap --theme gruvbox    # also catppuccin, catppuccin-latte, nord, tokyonight, dracula
 claptap --guide both --layout azerty   # keyboard + hands guide (--hands for short): qwerty (US, default), azerty, qwertz, colemak, dvorak, qwerty-uk

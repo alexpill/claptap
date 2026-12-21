@@ -540,7 +540,13 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
                     )
                     .collect::<Vec<_>>()
             });
-            [live.unwrap_or_default(), stat(label, value).to_vec()].concat()
+            let paused = test.paused(now).then(|| " paused".fg(t.accent).bold());
+            [
+                live.unwrap_or_default(),
+                stat(label, value).to_vec(),
+                paused.into_iter().collect(),
+            ]
+            .concat()
         }
         Game::Stratagem(d) => [
             stat("done", d.times.len().to_string()),
@@ -624,8 +630,12 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
     let block = panel(t, &title).padding(ratatui::widgets::Padding::horizontal(1));
     let inner = block.inner(rect);
     let pace = app.racer().and_then(|racer| test.pace_position(racer, now));
-    let (lines, (cursor_line, cursor_col)) =
+    let (mut lines, (mut cursor_line, cursor_col)) =
         word_lines(t, c.caret, test, pace, width as usize, &app.paragraph_breaks());
+    // A resumed text: the end of what was typed before, above, read-only.
+    let context = context_lines(t, app, width as usize);
+    cursor_line += context.len();
+    lines.splice(0..0, context);
     let first = display::first_visible(cursor_line, lines.len(), visible);
     let mut shown = Vec::new();
     for line in lines.into_iter().skip(first).take(visible) {
@@ -643,6 +653,23 @@ fn draw_typing(f: &mut Frame, app: &App, test: &Test, area: Rect, now: Instant) 
             f.set_cursor_position((x, y));
         }
     }
+}
+
+/// The last lines of `App::text_context`, drawn like typed words.
+fn context_lines(t: &Theme, app: &App, width: usize) -> Vec<Line<'static>> {
+    const KEEP: usize = 2;
+    let (words, breaks) = app.text_context();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let lens: Vec<usize> = words.iter().map(|w| w.chars().count()).collect();
+    let ranges = display::wrap(&lens, width, &breaks);
+    let skip = ranges.len().saturating_sub(KEEP);
+    ranges
+        .into_iter()
+        .skip(skip)
+        .map(|r| Line::from(words[r].join(" ")).fg(t.text))
+        .collect()
 }
 
 /// tty-clock style time left (or words done) and wpm, with small labels under them, and their width.
@@ -1081,7 +1108,9 @@ fn chart<'a>(t: &Theme, title: &'a str, datasets: Vec<Dataset<'a>>, max_x: f64, 
     let max_y = (max_y / step).ceil().max(1.0) * step;
     let precision = if max_y < 10.0 { 1 } else { 0 };
     let label = |v: f64| Span::from(format!("{v:.precision$}")).fg(t.dim);
+    // The chart's canvas paints its own background (the terminal's unless set).
     Chart::new(datasets)
+        .style(t.base())
         .block(panel(t, title))
         .x_axis(
             Axis::default()

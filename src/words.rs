@@ -42,7 +42,10 @@ pub fn load(lang: &str, dir: Option<&Path>) -> Result<Vec<String>, String> {
             }
         },
     };
-    let words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
+    let mut words: Vec<String> = text.split_whitespace().map(crate::text::typable).collect();
+    // Split ligatures can make a word twice (`cœur` and `coeur`).
+    let mut seen = std::collections::HashSet::new();
+    words.retain(|w| seen.insert(w.clone()));
     if words.is_empty() {
         return Err(format!("word list '{lang}' is empty"));
     }

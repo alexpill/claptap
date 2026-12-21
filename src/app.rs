@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::{Deserialize, Serialize};
@@ -309,6 +309,11 @@ pub struct SettingsView {
 
 /// Words kept ahead of the cursor in time mode.
 const TIME_MODE_BUFFER: usize = 50;
+/// Words of the text before a resumed session shown above it (`App::text_context`).
+const TEXT_CONTEXT: usize = 40;
+/// Text and zen sessions stop their clock after this long without a key (`Test::idle_pause`).
+// shortcut: fixed; make it a setting if 5 s turns out too short for slow readers.
+const IDLE_PAUSE: Duration = Duration::from_secs(5);
 
 impl App {
     /// `config` is the config file merged with command-line flags.
@@ -503,6 +508,7 @@ impl App {
             test.lazy = self.config.lazy;
             test.confidence = self.config.confidence;
             test.blind = self.config.blind;
+            test.idle_pause = matches!(self.mode, Mode::Zen | Mode::Text).then_some(IDLE_PAUSE);
             test.min_wpm = if matches!(self.mode, Mode::Zen | Mode::Text) {
                 0
             } else {
@@ -690,7 +696,7 @@ impl App {
     pub fn menu_items(&self) -> Vec<Item> {
         Mode::ALL
             .into_iter()
-            .chain(self.text.is_some().then_some(Mode::Text))
+            .chain([Mode::Text])
             .map(Item::Mode)
             .chain(self.mode.lengths().iter().map(|&n| Item::Length(n)))
             .chain(
@@ -717,6 +723,11 @@ impl App {
 
     fn select(&mut self, item: Item) {
         match item {
+            // No text yet: pick a book first; opening it switches to text mode.
+            Item::Mode(Mode::Text) if self.text.is_none() => {
+                self.open_palette(PaletteList::Books);
+                return;
+            }
             Item::Mode(m) if m != self.mode => (self.mode, self.length) = (m, self.default_length(m)),
             Item::Mode(_) => {}
             Item::Length(n) => self.length = n,
@@ -1304,6 +1315,23 @@ impl App {
     }
 
     /// Words of the running test that start a paragraph of the text (none outside text mode).
+    /// The words just before a text session's start, already typed in an earlier one, shown
+    /// above it for context; with the indexes in them where a paragraph starts.
+    pub fn text_context(&self) -> (&[String], Vec<usize>) {
+        let (Mode::Text, Some(source)) = (self.mode, &self.text) else {
+            return (&[], Vec::new());
+        };
+        let end = self.text_start.min(source.words.len());
+        let start = end.saturating_sub(TEXT_CONTEXT);
+        let breaks = source
+            .paragraphs
+            .iter()
+            .filter(|&&p| p > start && p < end)
+            .map(|p| p - start)
+            .collect();
+        (&source.words[start..end], breaks)
+    }
+
     pub fn paragraph_breaks(&self) -> Vec<usize> {
         let (Mode::Text, Some(source), Game::Typing(test)) = (self.mode, &self.text, &self.game) else {
             return Vec::new();
@@ -1710,8 +1738,8 @@ mod tests {
         assert_eq!((app.mode, app.length), (Mode::Words, 25));
         let Game::Typing(test) = &app.game else { panic!() };
         assert_eq!(test.words.len(), 25);
-        // Skip "quote", "zen" and "stratagem", then the first word count.
-        for _ in 0..4 {
+        // Skip "quote", "zen", "stratagem" and "text", then the first word count.
+        for _ in 0..5 {
             press(&mut app, KeyCode::Right);
         }
         press(&mut app, KeyCode::Char(' '));
@@ -1752,12 +1780,12 @@ mod tests {
             Game::Stratagem(_) => panic!(),
         };
         assert!(typing(&app).iter().all(|w| w.chars().all(char::is_lowercase)));
-        // Cursor to the first toggle: 5 modes, 4 lengths.
+        // Cursor to the first toggle: 6 modes, 4 lengths.
         press(&mut app, KeyCode::Esc);
-        for _ in 0..9 {
+        for _ in 0..10 {
             press(&mut app, KeyCode::Right);
         }
-        assert_eq!(app.menu_items()[9], Item::Toggle(Toggle::Punctuation));
+        assert_eq!(app.menu_items()[10], Item::Toggle(Toggle::Punctuation));
         press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
@@ -1930,8 +1958,8 @@ mod tests {
         app.history_path = Some(path.clone());
         assert_eq!(
             app.menu_items().len(),
-            6,
-            "5 modes and the keyboard, no lengths or words"
+            7,
+            "6 modes and the keyboard, no lengths or words"
         );
         // Esc before typing opens the menu as usual.
         press(&mut app, KeyCode::Esc);
@@ -1966,7 +1994,15 @@ mod tests {
         let path = dir.join("history.jsonl");
         let mut app = app(Mode::Time, 30);
         app.history_path = Some(path.clone());
-        assert!(!app.menu_items().contains(&Item::Mode(Mode::Text)));
+        // Without a text, the menu's text item opens the book list.
+        app.select(Item::Mode(Mode::Text));
+        assert!(
+            app.palette
+                .as_ref()
+                .is_some_and(|p| matches!(p.list, PaletteList::Books))
+        );
+        assert_eq!(app.mode, Mode::Time);
+        app.palette = None;
         let words: Vec<String> = (0..250).map(|i| format!("w{i}")).collect();
         let paragraphs = vec![words[..120].to_vec(), words[120..].to_vec()];
         app.load_text(text::Source::from_paragraphs("book".into(), paragraphs));
@@ -2039,6 +2075,10 @@ mod tests {
         // Tab goes on from there.
         press(&mut app, KeyCode::Tab);
         assert_eq!((app.text_start, first(&app)), (5, "w5".into()));
+        // The words typed before are shown above, for context.
+        let (context, breaks) = app.text_context();
+        assert_eq!(context, &["w0", "w1", "w2", "w3", "w4"]);
+        assert!(breaks.is_empty());
         // Session 2 quits mid-text (ctrl+c): saved too, and a new run picks it up.
         type_words(&mut app, 3);
         app.save_text_progress();
