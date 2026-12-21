@@ -31,6 +31,8 @@ pub struct Stats {
     pub incorrect_chars: usize,
     pub duration: f64,
     pub samples: Vec<Sample>,
+    /// Set when the run ended early for missing a `min_wpm` or `min_acc` minimum.
+    pub failure: Option<Failure>,
 }
 
 /// The pace caret: a second caret moving at a steady speed from the first keystroke.
@@ -104,6 +106,56 @@ impl Errors {
     }
 }
 
+/// Backspace rules.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    /// Backspace can go back into a wrong previous word.
+    #[default]
+    Off,
+    /// Backspace stays in the current word: once past a word, it's kept.
+    On,
+    /// No backspace at all (ctrl+backspace included).
+    Max,
+}
+
+impl Confidence {
+    pub const ALL: [Confidence; 3] = [Confidence::Off, Confidence::On, Confidence::Max];
+
+    /// The config file spelling.
+    pub fn name(self) -> &'static str {
+        match self {
+            Confidence::Off => "off",
+            Confidence::On => "on",
+            Confidence::Max => "max",
+        }
+    }
+}
+
+/// Why a test failed a difficulty minimum.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failure {
+    Wpm { min: u64, got: f64 },
+    Accuracy { min: u64, got: f64 },
+}
+
+impl Failure {
+    /// One line for the results screen.
+    pub fn message(&self) -> String {
+        match self {
+            Failure::Wpm { min, got } => {
+                format!("failed: {got:.1} wpm is under the {min} wpm minimum")
+            }
+            Failure::Accuracy { min, got } => {
+                format!("failed: {got:.1}% accuracy is under the {min}% minimum")
+            }
+        }
+    }
+}
+
+/// Minimums are checked once per second from this many seconds in, and at the end.
+const FAIL_GRACE_SECS: u64 = 3;
+
 /// The letter without its accent (`é` → `e`, `Ü` → `U`), keeping the case; other chars as they are.
 /// shortcut: a hand-written table for the built-in languages, not Unicode decomposition; ligatures
 /// (`œ`, `æ`) and `ß` stay as they are since they'd need two keys. Extend it if a user list needs more.
@@ -163,6 +215,18 @@ pub struct Test {
     blocked: bool,
     /// Lazy mode: an accented letter accepts its base letter (`e` for `é`).
     pub lazy: bool,
+    /// Backspace rules (`confidence` setting).
+    pub confidence: Confidence,
+    /// Blind mode: errors hidden while typing, only shown on the results screen.
+    pub blind: bool,
+    /// Fail the test under this wpm; 0 = off.
+    pub min_wpm: u64,
+    /// Fail the test under this accuracy %; 0 = off.
+    pub min_acc: u64,
+    /// Last whole second checked against the minimums.
+    checked_sec: u64,
+    /// Why the test ended early for a minimum, if it did.
+    failure: Option<Failure>,
     /// (seconds since start, caret) each time a key moved the caret forward, for `ghost`.
     progress: Vec<(f64, usize)>,
 }
@@ -180,8 +244,41 @@ impl Test {
     /// Ends a started zen or text test now; does nothing otherwise.
     pub fn finish(&mut self, now: Instant) {
         if matches!(self.limit, Limit::Zen | Limit::Text) && self.started() && !self.finished() {
-            self.end = Some(now);
+            self.finish_at(now);
         }
+    }
+
+    /// Ends the test at `at` and checks whether it missed a configured minimum.
+    fn finish_at(&mut self, at: Instant) {
+        self.end = Some(at);
+        self.failure = self.check_min(at);
+    }
+
+    /// The failure under `min_wpm` or `min_acc`, using the run's stats at `now`. Zen has no
+    /// target nor end and text sessions have any length, so minimums don't apply to them.
+    fn check_min(&self, now: Instant) -> Option<Failure> {
+        if matches!(self.limit, Limit::Zen | Limit::Text) {
+            return None;
+        }
+        if self.min_wpm > 0 {
+            let wpm = self.live_wpm(now);
+            if wpm < self.min_wpm as f64 {
+                return Some(Failure::Wpm {
+                    min: self.min_wpm,
+                    got: wpm,
+                });
+            }
+        }
+        if self.min_acc > 0 {
+            let accuracy = self.live_accuracy();
+            if accuracy < self.min_acc as f64 {
+                return Some(Failure::Accuracy {
+                    min: self.min_acc,
+                    got: accuracy,
+                });
+            }
+        }
+        None
     }
 
     pub fn new(words: Vec<String>, limit: Limit) -> Self {
@@ -195,6 +292,12 @@ impl Test {
             block_errors: false,
             blocked: false,
             lazy: false,
+            confidence: Confidence::Off,
+            blind: false,
+            min_wpm: 0,
+            min_acc: 0,
+            checked_sec: 0,
+            failure: None,
             progress: Vec::new(),
         }
     }
@@ -219,13 +322,29 @@ impl Test {
         }
     }
 
-    /// Ends a time-mode test once its duration is over. Returns true if it just ended.
+    /// Ends a time-mode test once its duration is over, or fails it under a minimum during the
+    /// run (checked once per second from the grace period on). Returns true if it just ended.
     pub fn tick(&mut self, now: Instant) -> bool {
-        if let (Limit::Time(secs), Some(start), None) = (self.limit, self.start, self.end)
+        if self.finished() {
+            return false;
+        }
+        let Some(start) = self.start else {
+            return false;
+        };
+        if let Limit::Time(secs) = self.limit
             && now - start >= Duration::from_secs(secs)
         {
-            self.end = Some(start + Duration::from_secs(secs));
+            self.finish_at(start + Duration::from_secs(secs));
             return true;
+        }
+        let sec = self.elapsed(now).floor() as u64;
+        if sec >= FAIL_GRACE_SECS && sec > self.checked_sec {
+            self.checked_sec = sec;
+            if let Some(failure) = self.check_min(now) {
+                self.failure = Some(failure);
+                self.end = Some(now);
+                return true;
+            }
         }
         false
     }
@@ -264,7 +383,7 @@ impl Test {
                 return;
             }
             if self.typed.len() == self.words.len() {
-                self.end = Some(now);
+                self.finish_at(now);
             } else {
                 self.typed.push(String::new());
                 self.progress.push((t, self.caret()));
@@ -289,7 +408,7 @@ impl Test {
         self.progress.push((t, self.caret()));
         // The last word ends the test without a trailing space, like monkeytype.
         if self.typed.len() == self.words.len() && self.typed[i] == self.words[i] {
-            self.end = Some(now);
+            self.finish_at(now);
         }
     }
 
@@ -299,8 +418,19 @@ impl Test {
             return None;
         }
         let i = self.typed.len() - 1;
+        // Blind mode: hint the target letter at the typed position, without giving a mistake away.
+        if self.blind {
+            let pos = self.typed[i].chars().count();
+            return match self.words[i].chars().nth(pos) {
+                Some(c) if self.lazy => Some(Next::Char(base_letter(c))),
+                Some(c) => Some(Next::Char(c)),
+                None if i + 1 < self.words.len() => Some(Next::Char(' ')),
+                None => None,
+            };
+        }
         let rest = self.words[i].strip_prefix(self.typed[i].as_str());
         match rest.map(|r| r.chars().next()) {
+            None if self.confidence == Confidence::Max => None,
             None => Some(Next::Backspace),
             Some(Some(c)) if self.lazy => Some(Next::Char(base_letter(c))),
             Some(Some(c)) => Some(Next::Char(c)),
@@ -310,22 +440,26 @@ impl Test {
     }
 
     pub fn backspace(&mut self) {
-        if self.finished() {
+        if self.finished() || self.confidence == Confidence::Max {
             return;
         }
         self.blocked = false;
         let i = self.typed.len() - 1;
         if self.is_zen() {
-            // Free text: back over the space into any word.
+            // Free text: back over the space into any word, unless confidence keeps us here.
             if self.typed[i].pop().is_some() {
                 self.words[i].pop();
-            } else if i > 0 {
+            } else if i > 0 && self.confidence != Confidence::On {
                 self.typed.pop();
                 self.words.pop();
             }
             return;
         }
-        if self.typed[i].pop().is_none() && i > 0 && self.typed[i - 1] != self.words[i - 1] {
+        if self.typed[i].pop().is_none()
+            && self.confidence == Confidence::Off
+            && i > 0
+            && self.typed[i - 1] != self.words[i - 1]
+        {
             // Only allow going back into a previous word if it has mistakes.
             self.typed.pop();
         }
@@ -333,7 +467,7 @@ impl Test {
 
     /// Clears the current word; on an empty word, goes back into the previous one if it has mistakes and clears it.
     pub fn delete_word(&mut self) {
-        if self.finished() {
+        if self.finished() || self.confidence == Confidence::Max {
             return;
         }
         if self.typed.last().is_some_and(String::is_empty) {
@@ -475,6 +609,7 @@ impl Test {
             incorrect_chars,
             duration,
             samples,
+            failure: self.failure.clone(),
         }
     }
 }
@@ -677,6 +812,156 @@ mod tests {
         type_str(&mut t, "e", start, 100);
         assert_eq!(t.typed, vec!["e"]);
         assert!(t.stats(start + Duration::from_secs(1)).accuracy < 100.0);
+    }
+
+    #[test]
+    fn confidence_limits_backspace() {
+        let start = Instant::now();
+        // On: backspace stays in the current word, even when the previous one has mistakes.
+        let mut t = test(&["ab", "cd", "ef"], Limit::Words(3));
+        t.confidence = Confidence::On;
+        type_str(&mut t, "ax c", start, 10);
+        t.backspace();
+        assert_eq!(t.typed, vec!["ax", ""]);
+        t.backspace();
+        assert_eq!(t.typed, vec!["ax", ""], "can't go back to the previous word");
+        t.delete_word();
+        assert_eq!(t.typed, vec!["ax", ""], "nor clear it with ctrl+backspace");
+        // Off: backspace goes back into a wrong previous word (see errors_and_backspace).
+        // Max: no backspace at all, and no backspace hint.
+        let mut t = test(&["ab", "cd"], Limit::Words(2));
+        t.confidence = Confidence::Max;
+        type_str(&mut t, "ax", start, 10);
+        assert_eq!(t.next_key(), None);
+        t.backspace();
+        t.delete_word();
+        assert_eq!(t.typed, vec!["ax"]);
+        // Zen: on stays in the current word, max does nothing either.
+        let mut t = Test::zen();
+        t.confidence = Confidence::On;
+        type_str(&mut t, "ab cd", start, 10);
+        t.backspace();
+        assert_eq!(t.typed, vec!["ab", "c"]);
+        t.backspace();
+        t.backspace();
+        assert_eq!(t.typed, vec!["ab", ""]);
+        let mut t = Test::zen();
+        t.confidence = Confidence::Max;
+        type_str(&mut t, "ab", start, 10);
+        t.backspace();
+        t.delete_word();
+        assert_eq!(t.typed, vec!["ab"]);
+    }
+
+    #[test]
+    fn blind_mode_still_counts_errors() {
+        let mut t = test(&["ab", "cd"], Limit::Words(2));
+        t.blind = true;
+        let start = Instant::now();
+        t.type_char('x', start);
+        assert_eq!(
+            t.next_key(),
+            Some(Next::Char('b')),
+            "the hint doesn't reveal the mistake"
+        );
+        t.type_char('b', start);
+        assert_eq!(t.next_key(), Some(Next::Char(' ')), "past the word: space");
+        t.backspace();
+        t.backspace();
+        t.type_char('a', start);
+        assert_eq!(t.next_key(), Some(Next::Char('b')));
+        type_str(&mut t, "b cd", start, 10);
+        assert!(t.finished());
+        let s = t.stats(start + Duration::from_millis(100));
+        assert!(s.accuracy < 100.0, "errors show on the results screen");
+        assert!(s.failure.is_none());
+        // A weak-keyboard accented letter hints its base letter in lazy mode too.
+        let mut t = test(&["aé"], Limit::Words(1));
+        t.blind = true;
+        t.lazy = true;
+        t.type_char('x', start);
+        assert_eq!(t.next_key(), Some(Next::Char('e')));
+    }
+
+    #[test]
+    fn fails_under_a_minimum_after_the_grace_period() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut t = test(&["hello"], Limit::Time(30));
+        t.min_wpm = 50;
+        t.type_char('h', start);
+        assert!(!t.tick(at(2999)), "no check in the first seconds");
+        assert!(t.tick(at(3000)));
+        assert!(t.finished());
+        let s = t.stats(at(9000));
+        assert!(
+            matches!(s.failure, Some(Failure::Wpm { min: 50, .. })),
+            "{:?}",
+            s.failure
+        );
+        assert_eq!(s.duration, 3.0);
+        assert!(s.failure.as_ref().unwrap().message().contains("50 wpm minimum"));
+        assert!(!t.tick(at(4000)), "already finished");
+
+        let mut t = test(&["hello"], Limit::Time(30));
+        t.min_acc = 90;
+        t.type_char('x', start);
+        assert!(t.tick(at(3000)));
+        assert!(matches!(
+            t.stats(at(3000)).failure,
+            Some(Failure::Accuracy { min: 90, .. })
+        ));
+
+        // Zen and text sessions have no target end: minimums don't fail them.
+        for limit in [Limit::Zen, Limit::Text] {
+            let mut t = if limit == Limit::Zen {
+                Test::zen()
+            } else {
+                test(&["hello", "world"], Limit::Text)
+            };
+            t.min_wpm = 50;
+            t.min_acc = 100;
+            t.type_char('x', start);
+            assert!(!t.tick(at(5000)), "{limit:?}");
+            t.finish(at(5000));
+            assert!(t.finished(), "{limit:?}");
+            assert!(t.stats(at(5000)).failure.is_none(), "{limit:?}");
+        }
+    }
+
+    #[test]
+    fn checks_minimums_at_the_end_too() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // A quick words test fails at the end, before the grace period would check.
+        let mut t = test(&["ab"], Limit::Words(1));
+        t.min_wpm = 10_000;
+        t.type_char('a', start);
+        assert!(!t.finished());
+        t.type_char('b', at(100));
+        assert!(t.finished());
+        let s = t.stats(at(100));
+        assert!(matches!(s.failure, Some(Failure::Wpm { min: 10_000, .. })));
+        // Accuracy at the end: a mistake fixed with backspace still counts.
+        let mut t = test(&["ab"], Limit::Words(1));
+        t.min_acc = 100;
+        t.type_char('x', start);
+        t.backspace();
+        t.type_char('a', at(10));
+        t.type_char('b', at(20));
+        assert!(t.finished());
+        assert!(matches!(
+            t.stats(at(20)).failure,
+            Some(Failure::Accuracy { min: 100, .. })
+        ));
+        // Meeting the minimums passes.
+        let mut t = test(&["ab"], Limit::Words(1));
+        t.min_wpm = 10;
+        t.min_acc = 100;
+        t.type_char('a', start);
+        t.type_char('b', at(100));
+        assert!(t.finished());
+        assert!(t.stats(at(100)).failure.is_none());
     }
 
     #[test]

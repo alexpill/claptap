@@ -521,20 +521,21 @@ fn top_line(app: &App, now: Instant) -> Line<'static> {
                 value.push('s');
             }
             let live = app.config.live_stats.then(|| {
-                [
-                    stat("wpm", format!("{:.0}", test.live_wpm(now))),
-                    stat("acc", format!("{:.0}%", test.live_accuracy())),
-                ]
-                .concat()
-                .into_iter()
-                .chain(
-                    app.racer()
-                        .and_then(|racer| test.pace_gap(racer, now))
-                        .filter(|_| !test.finished())
-                        .into_iter()
-                        .flat_map(|gap| stat("pace", format!("{gap:+}"))),
-                )
-                .collect::<Vec<_>>()
+                let mut stats = vec![stat("wpm", format!("{:.0}", test.live_wpm(now)))];
+                if !test.blind {
+                    stats.push(stat("acc", format!("{:.0}%", test.live_accuracy())));
+                }
+                stats
+                    .into_iter()
+                    .flatten()
+                    .chain(
+                        app.racer()
+                            .and_then(|racer| test.pace_gap(racer, now))
+                            .filter(|_| !test.finished())
+                            .into_iter()
+                            .flat_map(|gap| stat("pace", format!("{gap:+}"))),
+                    )
+                    .collect::<Vec<_>>()
             });
             [live.unwrap_or_default(), stat(label, value).to_vec()].concat()
         }
@@ -702,7 +703,7 @@ fn word_lines(
     let current = test.typed.len() - 1;
     // A refused wrong key (`errors = "block"`) turns the caret red until the right one.
     let blocked = |style: Style| {
-        if test.blocked() {
+        if test.blocked() && !test.blind {
             style.fg(t.error).bold()
         } else {
             style
@@ -734,6 +735,10 @@ fn word_lines(
             let len = lens[i];
             for j in 0..len {
                 let (ch, mut style) = match (target.get(j), typed.get(j)) {
+                    // Blind mode: typed letters look right, errors wait for the results screen.
+                    (Some(want), Some(_)) if test.blind => (*want, Style::new().fg(t.text)),
+                    (None, Some(c)) if test.blind => (*c, Style::new().fg(t.text)),
+                    (Some(want), None) if test.blind => (*want, Style::new().fg(t.dim)),
                     (Some(want), Some(c)) if want == c => (*want, Style::new().fg(t.text)),
                     // Never color alone: wrong is bold + underlined, extra is struck out, missed is dim + underlined.
                     (Some(want), Some(_)) => (*want, Style::new().fg(t.error).bold().underlined()),
@@ -1118,14 +1123,20 @@ fn draw_pb(f: &mut Frame, t: &Theme, pb: Option<Pb>, unit: &str, value: f64, are
 
 /// `source`: the quote's author and title, in quote mode.
 fn draw_results(f: &mut Frame, t: &Theme, stats: &Stats, pb: Option<Pb>, source: Option<&str>, area: Rect) {
-    let [top, pb_area, quote, bottom] = Layout::vertical([
+    let failure = stats.failure.as_ref();
+    let [top, status, quote, bottom] = Layout::vertical([
         Constraint::Length(4),
-        Constraint::Length(u16::from(pb.is_some())),
+        Constraint::Length(u16::from(pb.is_some() || failure.is_some())),
         Constraint::Length(u16::from(source.is_some())),
         Constraint::Fill(1),
     ])
     .areas(area);
-    draw_pb(f, t, pb, "wpm", stats.wpm, pb_area);
+    if let Some(failure) = failure {
+        let line = Line::from(failure.message()).fg(t.error).bold();
+        f.render_widget(Paragraph::new(line).alignment(Alignment::Center), status);
+    } else {
+        draw_pb(f, t, pb, "wpm", stats.wpm, status);
+    }
     if let Some(source) = source {
         let line = Line::from(format!("— {source}")).fg(t.dim).italic();
         f.render_widget(Paragraph::new(line).alignment(Alignment::Center), quote);

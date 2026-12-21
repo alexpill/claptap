@@ -14,9 +14,9 @@ pub enum Pb {
 }
 
 /// Modes with personal bests. Zen has no target and text sessions have any length, so their
-/// speeds don't compare; a repeated run already knew its words.
+/// speeds don't compare; a repeated run already knew its words, and a failed run missed a minimum.
 fn has_pb(r: &Record) -> bool {
-    !r.repeat && matches!(r.mode.as_str(), "time" | "words" | "quote" | "stratagem")
+    !r.repeat && !r.failed && matches!(r.mode.as_str(), "time" | "words" | "quote" | "stratagem")
 }
 
 /// Runs that compete with each other: same mode, length, word list, punctuation and numbers.
@@ -36,6 +36,10 @@ pub fn same_key(a: &Record, b: &Record) -> bool {
         && a.numbers == b.numbers
         && a.block_errors == b.block_errors
         && a.lazy == b.lazy
+        && a.confidence == b.confidence
+        && a.blind == b.blind
+        && a.min_wpm == b.min_wpm
+        && a.min_acc == b.min_acc
 }
 
 /// The best speed among `records` with the same settings as `key`.
@@ -66,6 +70,7 @@ pub fn compare(previous: &[Record], record: &Record) -> Option<Pb> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::typing::Confidence;
 
     fn run(mode: &str, mode_value: u64, language: &str, wpm: f64) -> Record {
         Record {
@@ -86,6 +91,11 @@ mod tests {
             quote: None,
             block_errors: false,
             lazy: false,
+            confidence: Confidence::Off,
+            blind: false,
+            min_wpm: 0,
+            min_acc: 0,
+            failed: false,
             repeat: false,
             ghost: None,
         }
@@ -141,6 +151,48 @@ mod tests {
         };
         assert_eq!(compare(&history, &repeat), None, "a repeat sets no personal best");
         assert_eq!(best(&[repeat], &r(0.0)), None, "nor counts as one");
+        let confident = Record {
+            confidence: Confidence::On,
+            ..r(50.0)
+        };
+        assert_eq!(
+            compare(&history, &confident),
+            Some(Pb::First),
+            "confidence competes apart"
+        );
+        let blind = Record {
+            blind: true,
+            ..r(50.0)
+        };
+        assert_eq!(compare(&history, &blind), Some(Pb::First), "blind competes apart");
+        let minimum = Record {
+            min_wpm: 40,
+            ..r(50.0)
+        };
+        assert_eq!(
+            compare(&history, &minimum),
+            Some(Pb::First),
+            "a wpm minimum competes apart"
+        );
+        let minimum_acc = Record {
+            min_acc: 95,
+            ..r(50.0)
+        };
+        assert_eq!(
+            compare(&history, &minimum_acc),
+            Some(Pb::First),
+            "an accuracy minimum competes apart"
+        );
+        let failed = Record {
+            failed: true,
+            ..r(500.0)
+        };
+        assert_eq!(
+            compare(&history, &failed),
+            None,
+            "a failed run sets no personal best"
+        );
+        assert_eq!(best(&[failed], &r(0.0)), None, "nor counts as one");
     }
 
     #[test]

@@ -24,6 +24,9 @@ history of every run.
 - **Pace caret**: a second caret to race, moving at your personal best for the same settings
   (or the same quote) or at a fixed speed; its speed is in the typing panel's title and how far
   ahead or behind you are in the live stats
+- **Difficulty options**: confidence mode (no backspace, or no going back to a previous word),
+  blind mode (errors shown only on the results screen), and minimum wpm or accuracy that fail
+  the test
 - **Word lists**: English, French, German, Spanish, Italian and Portuguese (200, 1k and 10k
   most common words), or your own lists
 - **Punctuation and numbers**: capitals, marks, quotes and numbers mixed into the words, with
@@ -145,6 +148,10 @@ words = 50               # words mode
 pace = "pb"              # pace caret: off, pb (your personal best) or a speed like 80
 errors = "block"         # a wrong key waits for the right letter (default: allow)
 lazy = true              # e is enough for é, c for ç (on a keyboard without accents)
+confidence = "on"        # on: backspace stays in the current word, max: no backspace
+blind = true             # errors aren't shown while typing
+min_wpm = 40             # fail the test under this wpm (0 = off)
+min_acc = 95             # fail the test under this accuracy % (0 = off)
 lang = "french_1k"
 layout = "azerty"
 guide = "both"           # off, keyboard, hands or both: the guide under the words

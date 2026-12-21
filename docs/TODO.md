@@ -134,8 +134,17 @@ The short list, in suggested order. Each item lives in its phase below with the 
     setting (optional field) so personal bests don't mix the two.
   - In `typing.rs` (pure): `type_char` refuses the wrong letter in block mode; next-key hint and
     the on-screen keyboard keep showing the expected key; unit-tested.
-- [ ] Other difficulty options: confidence mode (no backspace), blind mode (errors not shown while
+- [x] Other difficulty options: confidence mode (no backspace), blind mode (errors not shown while
       typing), fail the test under a minimum wpm or accuracy
+  - `confidence = "off" | "on" | "max"` (settings screen and palette too): `on` keeps backspace in
+    the current word, `max` disables backspace and ctrl+backspace (`Test::backspace`,
+    `Test::delete_word`; no backspace hint in `next_key`). `blind = true` draws typed letters in
+    the normal color (also hides the red blocked caret) and reveals errors on the results screen.
+    `min_wpm` and `min_acc` (0 = off) are checked once per second from 3 s and at the end
+    (`Test::tick`, `Test::finish_at`): a failed test ends early with `Failure` and its message on
+    the results screen. Records carry optional `confidence`, `blind`, `min_wpm`, `min_acc` and
+    `failed` fields; personal bests keep the options apart and exclude failed runs. Zen has no
+    target and text sessions have any length, so minimums don't apply to them.
 - [x] Lazy mode: accented letters accept their base letter (`e` for `é`), useful for French on a qwerty board
   - `lazy = true` in config, settings screen and palette. `Test::lazy`: the base letter types the
     accented one, so the view and stats see a match; the next-key hint shows the base letter.

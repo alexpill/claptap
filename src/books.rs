@@ -103,6 +103,7 @@ pub fn status(range: std::ops::Range<usize>, position: usize) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::typing::Confidence;
 
     fn record(language: &str, chapter: Option<usize>, wpm: f64, duration: f64) -> Record {
         Record {
@@ -123,6 +124,11 @@ mod tests {
             quote: None,
             block_errors: false,
             lazy: false,
+            confidence: Confidence::Off,
+            blind: false,
+            min_wpm: 0,
+            min_acc: 0,
+            failed: false,
             repeat: false,
             ghost: None,
         }
